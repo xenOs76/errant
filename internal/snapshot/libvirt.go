@@ -130,7 +130,7 @@ func (*LibvirtManager) List(ctx context.Context, domainName string) ([]string, e
 
 	var snaps []string
 
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" {
 			snaps = append(snaps, trimmed)
@@ -220,7 +220,7 @@ func (*LibvirtManager) nonSnapshotDisks(ctx context.Context, domainName string) 
 
 	var targets []string
 
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue

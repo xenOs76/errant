@@ -12,6 +12,12 @@ pkgs.mkShell {
     cdrkit
     golangci-lint
     gofumpt
+    govulncheck
+    goreleaser
+    commitizen
+    cosign
+    syft
+    gnupg
     git
     shellcheck
     yamllint

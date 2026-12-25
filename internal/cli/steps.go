@@ -392,8 +392,8 @@ func resolveDeclarativeStepRef(cluster *config.ResolvedCluster, ref string) (int
 }
 
 func resolveStepRef(cluster *config.ResolvedCluster, state *snapshot.State, ref string) (stepRef, error) {
-	if strings.HasPrefix(ref, "user:") {
-		name := strings.TrimPrefix(ref, "user:")
+	if after, ok := strings.CutPrefix(ref, "user:"); ok {
+		name := after
 		if _, ok := state.CustomSteps[name]; !ok {
 			return stepRef{}, fmt.Errorf("saved step %q not found", ref)
 		}

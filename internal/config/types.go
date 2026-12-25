@@ -6,8 +6,8 @@ import "time"
 type Config struct {
 	Version         string                      `yaml:"version" json:"version"`
 	Project         string                      `yaml:"project" json:"project"`
-	Defaults        DefaultsConfig              `yaml:"defaults,omitempty" json:"defaults,omitempty"`
-	Network         NetworkConfig               `yaml:"network,omitempty" json:"network,omitempty"`
+	Defaults        DefaultsConfig              `yaml:"defaults,omitempty" json:"defaults,omitzero"`
+	Network         NetworkConfig               `yaml:"network,omitempty" json:"network,omitzero"`
 	Images          map[string]ImageBuildConfig `yaml:"images,omitempty" json:"images,omitempty"`
 	Profiles        map[string]ProfileConfig    `yaml:"profiles,omitempty" json:"profiles,omitempty"`
 	Topologies      map[string]TopologyConfig   `yaml:"topologies" json:"topologies"`
@@ -37,7 +37,7 @@ type DefaultsConfig struct {
 	MemoryMB        int                  `yaml:"memory_mb,omitempty" json:"memory_mb,omitempty"`
 	CPUs            int                  `yaml:"cpus,omitempty" json:"cpus,omitempty"`
 	RootDiskSize    string               `yaml:"root_disk_size,omitempty" json:"root_disk_size,omitempty"`
-	SSH             SSHConfig            `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+	SSH             SSHConfig            `yaml:"ssh,omitempty" json:"ssh,omitzero"`
 	SyncedFolders   []SyncedFolderConfig `yaml:"synced_folders,omitempty" json:"synced_folders,omitempty"`
 	SnapshotMode    string               `yaml:"snapshot_mode,omitempty" json:"snapshot_mode,omitempty"`
 	ShutdownTimeout string               `yaml:"shutdown_timeout,omitempty" json:"shutdown_timeout,omitempty"`

@@ -107,7 +107,7 @@ func TestLibvirtManagerCreateAndRevert(t *testing.T) {
 	defer cleanup()
 
 	mgr := NewLibvirtManager()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := mgr.Create(ctx, "proj-vm", "errant-step-0", "base", "disk"); err != nil {
 		t.Fatalf("Create failed: %v", err)
@@ -129,7 +129,7 @@ func TestLibvirtManagerListAndCleanup(t *testing.T) {
 	defer cleanup()
 
 	mgr := NewLibvirtManager()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	snaps, err := mgr.List(ctx, "proj-vm")
 	if err != nil {
@@ -148,6 +148,51 @@ func TestLibvirtManagerListAndCleanup(t *testing.T) {
 
 	if got := countCommands(recorded, "snapshot-delete"); got != 2 {
 		t.Errorf("expected 2 prefixed snapshots deleted, got %d", got)
+	}
+}
+
+func TestLibvirtManagerLiveModeAndDelete(t *testing.T) {
+	var recorded [][]string
+
+	cleanup := withMockedVirsh(t, &recorded)
+	defer cleanup()
+
+	mgr := NewLibvirtManager()
+	ctx := t.Context()
+
+	if err := mgr.Create(ctx, "proj-vm", "errant-user-live", "live snap", "live"); err != nil {
+		t.Fatalf("Create live failed: %v", err)
+	}
+
+	if err := mgr.Delete(ctx, "proj-vm", "errant-user-live"); err != nil {
+		t.Fatalf("Delete failed: %v", err)
+	}
+
+	if !hasCommandArg(recorded, "snapshot-delete", "errant-user-live") {
+		t.Errorf("expected snapshot-delete command, got: %v", recorded)
+	}
+
+	// Test running domain disk-mode shutdown + restart cycle
+	origExec := execCommand
+	defer func() { execCommand = origExec }()
+
+	domstateCalls := 0
+	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "domstate") {
+			domstateCalls++
+			if domstateCalls == 1 {
+				return exec.CommandContext(ctx, "printf", "running\n")
+			}
+
+			return exec.CommandContext(ctx, "printf", "shut off\n")
+		}
+
+		return exec.CommandContext(ctx, "true")
+	}
+
+	if err := mgr.Create(ctx, "proj-vm", "errant-step-1", "running disk snap", ""); err != nil {
+		t.Fatalf("Create on running domain failed: %v", err)
 	}
 }
 

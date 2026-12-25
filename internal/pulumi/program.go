@@ -289,9 +289,12 @@ func createDomain(
 	}
 
 	domArgs := &libvirt.DomainArgs{
-		Name:              pulumi.String(fmt.Sprintf("%s-%s", cluster.Project, node.Name)),
-		Memory:            pulumi.Int(node.MemoryMB),
-		Vcpu:              pulumi.Int(node.CPUs),
+		Name:   pulumi.String(fmt.Sprintf("%s-%s", cluster.Project, node.Name)),
+		Memory: pulumi.Int(node.MemoryMB),
+		Vcpu:   pulumi.Int(node.CPUs),
+		Cpu: &libvirt.DomainCpuArgs{
+			Mode: pulumi.String("host-passthrough"),
+		},
 		Running:           pulumi.Bool(true),
 		Cloudinit:         res.ciDisk.ID(),
 		Disks:             diskList,

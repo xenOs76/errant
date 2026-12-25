@@ -6,8 +6,9 @@ defaults:
   image: "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img"
   image_alias: "ubuntu-26.04"
   driver: libvirt
-  storage_pool: vmstore
-  # Graceful ACPI shutdown timeout before disk snapshots (default: 180s; k8s/NFS nodes may need longer)
+  # Offline disk snapshots gracefully shut down VMs before snapshotting and restart them afterward
+  snapshot_mode: disk
+  # Graceful ACPI shutdown timeout before disk snapshots (default: 180s)
   shutdown_timeout: "5m"
   memory_mb: 2048
   cpus: 2
@@ -15,10 +16,6 @@ defaults:
   ssh:
     # Explicit override: uses 'vagrant' instead of system default ('errant') for playbook parity
     user: vagrant
-  synced_folders:
-    - source: "."
-      target: "/errant"
-      type: virtiofs
 
 network:
   mode: private

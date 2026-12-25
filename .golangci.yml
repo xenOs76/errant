@@ -10,6 +10,7 @@ linters:
     - errorlint
     - errchkjson
     - misspell
+    - modernize
     - nestif
     - iface
     - unconvert
@@ -19,6 +20,10 @@ linters:
     - gocognit
     - wsl_v5
     - testifylint
+    - thelper
+    - tparallel
+    - usetesting
+    - paralleltest
     - staticcheck
     - gocritic
     - perfsprint
@@ -31,6 +36,15 @@ linters:
     - tagliatelle
 
   settings:
+    testifylint:
+      enable-all: true
+    paralleltest:
+      ignore-missing: true
+      ignore-missing-subtests: true
+      check-cleanup: true
+    usetesting:
+      context-background: true
+      context-todo: true
     gocyclo:
       min-complexity: 15
     cyclop:

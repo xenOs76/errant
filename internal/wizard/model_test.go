@@ -148,14 +148,14 @@ func TestModelCustomFlowAndCancel(t *testing.T) {
 	m := NewModel("custom-cluster")
 
 	// Select Custom (archetype index 3)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		m = sendKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
 	}
 
 	m = sendKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 
 	// StepProject -> StepImage -> StepSpecs -> StepNetwork
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		m = sendKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	}
 

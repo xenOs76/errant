@@ -21,7 +21,7 @@ func TestWaitForSSHSuccess(t *testing.T) {
 
 	defer func() { execSSHCommand = orig }()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	if err := WaitForSSH(ctx, "/fake/ssh_config", "test-node", 5*time.Second); err != nil {
 		t.Fatalf("WaitForSSH failed: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestWaitForSSHTimeout(t *testing.T) {
 
 	defer func() { execSSHCommand = orig }()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	err := WaitForSSH(ctx, "/fake/ssh_config", "test-node", 50*time.Millisecond)
 	if err == nil {
@@ -58,7 +58,7 @@ func TestMountSyncedFolders(t *testing.T) {
 		},
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	if err := MountSyncedFolders(ctx, "/fake/ssh_config", node); err != nil {
 		t.Fatalf("MountSyncedFolders failed: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestRunFileProvisioner(t *testing.T) {
 		Mode:   "0755",
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	if err := RunFileProvisioner(ctx, "/fake/ssh_config", "test-node", prov, tmpDir); err != nil {
 		t.Fatalf("RunFileProvisioner failed: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestRunShellProvisioner(t *testing.T) {
 	srcFile := filepath.Join(tmpDir, "script.sh")
 	_ = os.WriteFile(srcFile, []byte("echo hello"), 0o755)
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// Script
 	provScript := config.ProvisionConfig{
@@ -169,7 +169,7 @@ func TestProvisionCluster(t *testing.T) {
 		},
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	if err := ProvisionCluster(ctx, cluster, "/fake/ssh_config", ""); err != nil {
 		t.Fatalf("ProvisionCluster failed: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestRunAnsibleProvisioner(t *testing.T) {
 		t.Fatalf("failed creating test playbook: %v", err)
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// 1. Success with custom inventory and extra vars
 	prov := config.ProvisionConfig{
@@ -280,7 +280,7 @@ func TestProvisionStepClusterScopeAnsible(t *testing.T) {
 		},
 	}
 
-	if err := ProvisionStep(context.Background(), cluster, "/fake/ssh_config", step); err != nil {
+	if err := ProvisionStep(t.Context(), cluster, "/fake/ssh_config", step); err != nil {
 		t.Fatalf("ProvisionStep failed: %v", err)
 	}
 
@@ -315,7 +315,7 @@ func TestRunLocalProvisioner(t *testing.T) {
 		Env:    map[string]string{"MY_VAR": "hello-local"},
 	}
 
-	if err := RunLocalProvisioner(context.Background(), "/fake/ssh_config", "", prov, projectDir); err != nil {
+	if err := RunLocalProvisioner(t.Context(), "/fake/ssh_config", "", prov, projectDir); err != nil {
 		t.Fatalf("RunLocalProvisioner failed: %v", err)
 	}
 
@@ -330,12 +330,12 @@ func TestRunLocalProvisioner(t *testing.T) {
 	}
 
 	emptyProv := config.ProvisionConfig{Type: "local"}
-	if err := RunLocalProvisioner(context.Background(), "", "", emptyProv, projectDir); err == nil {
+	if err := RunLocalProvisioner(t.Context(), "", "", emptyProv, projectDir); err == nil {
 		t.Error("expected error when neither inline nor script is set")
 	}
 
 	badDir := config.ProvisionConfig{Type: "local", Dir: "does-not-exist", Inline: "true"}
-	if err := RunLocalProvisioner(context.Background(), "", "", badDir, projectDir); err == nil {
+	if err := RunLocalProvisioner(t.Context(), "", "", badDir, projectDir); err == nil {
 		t.Error("expected error when dir does not exist")
 	}
 }
@@ -378,7 +378,7 @@ func TestProvisionStepLocalRunsOnce(t *testing.T) {
 		},
 	}
 
-	if err := ProvisionStep(context.Background(), cluster, "/fake/ssh_config", step); err != nil {
+	if err := ProvisionStep(t.Context(), cluster, "/fake/ssh_config", step); err != nil {
 		t.Fatalf("ProvisionStep failed: %v", err)
 	}
 

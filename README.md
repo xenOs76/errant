@@ -1,11 +1,12 @@
+<p align="center">
+  <img src="docs/errant_logo.jpg" alt="Errant Logo" width="240" />
+</p>
+
 # Errant
 
-**A Modern, Free-Software Multi-Node Local Virtualization Orchestrator**
+**A wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures.**
 
-[![Go Version](https://img.shields.io/badge/go-1.22%2B-blue.svg)](https://golang.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
-Errant is a lightweight, declarative local virtual machine orchestrator designed as an alternative to HashiCorp Vagrant. It eliminates Ruby runtime fragility, Gem deprecation issues, and slow CLI text-scraping by pairing a clean, profile-driven YAML configuration (`Errantfile.yaml`) with **Pulumi Automation API**, **Libvirt/KVM**, and **Cloud-Init**.
+Errant pairs declarative, profile-driven YAML (`Errantfile.yaml`) with **Pulumi Automation API**, **Libvirt/KVM**, and **Cloud-Init**—compiling into a single Go binary to spin up, snapshot, and reshape multi-node topologies.
 
 ---
 
@@ -13,10 +14,10 @@ Errant is a lightweight, declarative local virtual machine orchestrator designed
 
 * **Zero Ruby Dependencies**: Single compiled Go binary driving Libvirt via in-process Pulumi Automation API.
 * **Ergonomic Vagrant UX**: Familiar workflow commands (`errant up`, `errant ssh <node>`, `errant status`, `errant halt`, `errant destroy`).
-* **Vagrant Box Shorthands**: Standard box references (`box: ubuntu/noble64`, `box: debian/bookworm64`, `box: nixos/24.11`) resolved automatically to canonical cloud images.
+* **Cloud-Native Base Images**: Point nodes directly at upstream Cloud-Init image URLs, local QCOW2 files, or `nix://` targets—no external box registry required.
 * **Declarative Profiles & Topologies**: Reusable machine classes (`profiles:`) eliminating repetitive sizing, disk, and script definitions across topologies.
 * **JSON Schema Validated**: Schema-backed (`schema/errantfile.schema.json`) with IDE autocompletion (`# yaml-language-server: $schema=...`) and strict validation.
-* **Thin Storage**: Fast Copy-on-Write (COW) overlay disks backed by cached vendor cloud images (Ubuntu, Debian, NixOS, Fedora, AlmaLinux, Rocky).
+* **Thin Storage**: Fast Copy-on-Write (COW) overlay disks backed by cached vendor cloud images (Ubuntu, Debian, NixOS, Fedora).
 * **Native Cloud-Init**: Declarative guest user initialization, SSH key injection, and hostname configuration via NoCloud ISOs.
 * **Modern File Sharing**: Native Linux `virtiofs` replacing brittle 9p mounts and root-requiring host NFS exports.
 * **Ansible & SSH Integration**: Automatically emits dynamic OpenSSH config (`.errant/ssh_config`) and Ansible inventories (`.errant/inventory.ini`).
@@ -30,8 +31,7 @@ Errant is a lightweight, declarative local virtual machine orchestrator designed
 
 ```bash
 # Using Nix shell (direnv will automatically load it via .envrc):
-nix-shell
-build
+nix-shell --run ./build.sh
 
 # Or directly using the build script:
 ./build.sh
@@ -137,6 +137,15 @@ errant steps revert user:debug1
 # Check cluster state
 errant status
 
+# Run provisioners on running nodes
+errant provision
+errant provision kube-control-plane
+
+# Manage cached base images
+errant image list
+errant image build
+errant image prune
+
 # Connect to a node interactively
 errant ssh kube-control-plane
 
@@ -149,17 +158,41 @@ errant halt
 
 # Teardown infrastructure
 errant destroy
+
+# Print build version
+errant version
+```
+
+---
+
+## Verifying Releases
+
+Release artifacts (`.tar.gz`, `.deb`, `.rpm`, and `*_checksums.txt`) are signed with Sigstore Cosign (`.sigstore.json` bundles) and include GitHub SLSA Build Provenance attestations:
+
+```bash
+# Verify a release artifact with Cosign
+cosign verify-blob \
+  --bundle errant_<version>_checksums.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp "https://github.com/xenOs76/errant/.github/workflows/release.yml@.*" \
+  errant_<version>_checksums.txt
+
+# Verify GitHub Build Provenance attestation
+gh attestation verify errant_<version>_Linux_x86_64.tar.gz --owner xenOs76
 ```
 
 ---
 
 ## Documentation
 
-For architectural rationale, contender analysis (OpenTofu vs Incus vs Lima vs custom engine), and design decisions, see the [Architecture & Implementation Plan](docs/PLAN.md).
+* [Architecture & Implementation Plan](docs/PLAN.md) — architectural rationale, Pulumi/Libvirt design, and design decisions.
+* [Provisioning Plan](docs/PROVISIONING_PLAN.md) — in-guest script, file, and `virtiofs` mount provisioning design.
+* [NixOS Image Generation Plan](docs/NIXOS_IMAGE_GENERATION_PLAN.md) — native NixOS QCOW2 image caching and NoCloud boot flow.
+* [Release Pipeline Plan](docs/RELEASE_PIPELINE_PLAN.md) — GoReleaser, SBOM, and signing workflow.
 
 ---
 
 ## License
 
-MIT
+[MIT](LICENSE)
 
