@@ -8,7 +8,26 @@
 
 Errant pairs declarative, profile-driven YAML (`Errantfile.yaml`) with **Pulumi Automation API**, **Libvirt/KVM**, and **Cloud-Init**—compiling into a single Go binary to spin up, snapshot, and reshape multi-node topologies.
 
+## Table of Contents
+
+* [Key Features](#key-features)
+* [Installation](#installation)
+  * [APT (Debian / Ubuntu)](#apt-debian--ubuntu)
+  * [YUM / DNF (RHEL / Rocky / Fedora)](#yum--dnf-rhel--rocky--fedora)
+  * [Nix / NUR](#nix--nur)
+  * [Go (`go install`)](#go-go-install)
+* [Quickstart](#quickstart)
+  * [1. Build & Install](#1-build--install)
+  * [2. Configuration (`Errantfile.yaml`)](#2-configuration-errantfileyaml)
+  * [3. Usage Commands](#3-usage-commands)
+* [Verifying Releases](#verifying-releases)
+* [Documentation](#documentation)
+* [License](#license)
+
 ---
+
+<details>
+<summary><strong>Key Features</strong></summary>
 
 ## Key Features
 
@@ -23,7 +42,95 @@ Errant pairs declarative, profile-driven YAML (`Errantfile.yaml`) with **Pulumi 
 * **Ansible & SSH Integration**: Automatically emits dynamic OpenSSH config (`.errant/ssh_config`) and Ansible inventories (`.errant/inventory.ini`).
 * **Lifecycle Steps & Snapshots**: Optional declarative `steps:` and ad-hoc `errant steps save` checkpoints backed by Libvirt/QCOW2 snapshots for instant rollback and iteration.
 
+</details>
+
 ---
+
+<details>
+<summary><strong>Installation</strong></summary>
+
+## Installation
+
+### APT (Debian / Ubuntu)
+
+Configure the signed repository (see [repo.os76.xyz](https://repo.os76.xyz)):
+
+```shell
+sudo rm -f /etc/apt/sources.list.d/os76.list
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://repo.os76.xyz/keys/os76-repo.gpg | sudo tee /etc/apt/keyrings/os76-repo.gpg >/dev/null
+cat <<'EOF' | sudo tee /etc/apt/sources.list.d/os76.sources >/dev/null
+Types: deb
+URIs: https://repo.os76.xyz/apt
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/os76-repo.gpg
+EOF
+sudo apt-get update && sudo apt-get install -y errant
+```
+
+### YUM / DNF (RHEL / Rocky / Fedora)
+
+Configure the signed repository (see [repo.os76.xyz](https://repo.os76.xyz)):
+
+```shell
+cat <<'EOF' | sudo tee /etc/yum.repos.d/os76.repo >/dev/null
+[os76]
+name=OS76 Yum Repo
+baseurl=https://repo.os76.xyz/yum/$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://repo.os76.xyz/keys/os76-repo.asc
+EOF
+sudo dnf makecache && sudo dnf install -y errant
+```
+
+### Nix / NUR
+
+Nix users can install `errant` from [xenOs76/nur-packages](https://github.com/xenOs76/nur-packages):
+
+Add the channel and launch a shell:
+
+```shell
+nix-channel --add https://github.com/xenOs76/nur-packages/archive/main.tar.gz nur-os76
+nix-channel --update
+nix-shell -p '(import <nur-os76> { pkgs = import <nixpkgs> {}; }).errant'
+```
+
+Or reference it in a `flake.nix`:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nur-os76.url = "github:xenOs76/nur-packages";
+  };
+
+  outputs = { nixpkgs, nur-os76, ... }: let
+    system = "x86_64-linux";
+    pkgs = import nixpkgs { inherit system; };
+    errant = pkgs.callPackage (nur-os76 + "/pkgs/errant") {};
+  in {
+    packages.${system}.default = errant;
+  };
+}
+```
+
+### Go (`go install`)
+
+Requires Go `1.26+`:
+
+```shell
+go install github.com/xenos76/errant@latest
+```
+
+</details>
+
+---
+
+<details>
+<summary><strong>Quickstart</strong></summary>
 
 ## Quickstart
 
@@ -163,7 +270,12 @@ errant destroy
 errant version
 ```
 
+</details>
+
 ---
+
+<details>
+<summary><strong>Verifying Releases</strong></summary>
 
 ## Verifying Releases
 
@@ -191,7 +303,12 @@ gh attestation verify "${ARTIFACT}" \
 sha256sum --ignore-missing -c "${CHECKSUMS}"
 ```
 
+</details>
+
 ---
+
+<details>
+<summary><strong>Documentation</strong></summary>
 
 ## Documentation
 
@@ -200,9 +317,16 @@ sha256sum --ignore-missing -c "${CHECKSUMS}"
 * [NixOS Image Generation Plan](docs/NIXOS_IMAGE_GENERATION_PLAN.md) — native NixOS QCOW2 image caching and NoCloud boot flow.
 * [Release Pipeline Plan](docs/RELEASE_PIPELINE_PLAN.md) — GoReleaser, SBOM, and signing workflow.
 
+</details>
+
 ---
+
+<details>
+<summary><strong>License</strong></summary>
 
 ## License
 
 [MIT](LICENSE)
+
+</details>
 
