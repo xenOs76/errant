@@ -253,7 +253,12 @@ func TestBuildImageMockedNixAndCacheHit(t *testing.T) {
 		t.Fatalf("BuildImage failed: %v", err)
 	}
 
-	// Second call should hit cache immediately
+	// Replace fake nix with a failing executable to prove cache hit skips rebuild.
+	if err := os.WriteFile(fakeNix, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("rewriting fake nix: %v", err)
+	}
+
+	// Second call should hit cache immediately without invoking nix
 	cachedPath, err := BuildImage(t.Context(), "test-img", cfg, cacheDir)
 	if err != nil {
 		t.Fatalf("BuildImage cache hit failed: %v", err)

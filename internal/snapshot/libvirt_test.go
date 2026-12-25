@@ -160,9 +160,27 @@ func TestLibvirtManagerLiveModeAndDelete(t *testing.T) {
 	mgr := NewLibvirtManager()
 	ctx := t.Context()
 
+	// Live-mode on a running domain must not shut down the VM.
+	origLiveExec := execCommand
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if strings.Contains(strings.Join(args, " "), "domstate") {
+			recorded = append(recorded, append([]string{name}, args...))
+
+			return exec.CommandContext(ctx, "printf", "running\n")
+		}
+
+		return origLiveExec(ctx, name, args...)
+	}
+
 	if err := mgr.Create(ctx, "proj-vm", "errant-user-live", "live snap", "live"); err != nil {
 		t.Fatalf("Create live failed: %v", err)
 	}
+
+	if countCommands(recorded, "shutdown") != 0 {
+		t.Errorf("expected no shutdown in live mode, got: %v", recorded)
+	}
+
+	execCommand = origLiveExec
 
 	if err := mgr.Delete(ctx, "proj-vm", "errant-user-live"); err != nil {
 		t.Fatalf("Delete failed: %v", err)
@@ -173,11 +191,15 @@ func TestLibvirtManagerLiveModeAndDelete(t *testing.T) {
 	}
 
 	// Test running domain disk-mode shutdown + restart cycle
+	var runningRecorded [][]string
+
 	origExec := execCommand
 	defer func() { execCommand = origExec }()
 
 	domstateCalls := 0
-	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		runningRecorded = append(runningRecorded, append([]string{name}, args...))
+
 		joined := strings.Join(args, " ")
 		if strings.Contains(joined, "domstate") {
 			domstateCalls++
@@ -194,6 +216,22 @@ func TestLibvirtManagerLiveModeAndDelete(t *testing.T) {
 	if err := mgr.Create(ctx, "proj-vm", "errant-step-1", "running disk snap", ""); err != nil {
 		t.Fatalf("Create on running domain failed: %v", err)
 	}
+
+	if !hasCommandSequence(runningRecorded, "shutdown", "snapshot-create-as", "start") {
+		t.Errorf("expected shutdown -> snapshot-create-as -> start order, got: %v", runningRecorded)
+	}
+}
+
+func hasCommandSequence(recorded [][]string, seq ...string) bool {
+	idx := 0
+
+	for _, cmd := range recorded {
+		if idx < len(seq) && strings.Contains(strings.Join(cmd, " "), seq[idx]) {
+			idx++
+		}
+	}
+
+	return idx == len(seq)
 }
 
 func hasCommandArg(recorded [][]string, substrA, substrB string) bool {

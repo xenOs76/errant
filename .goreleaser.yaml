@@ -20,6 +20,7 @@ force_token: github
 release:
   disable: false
   skip_upload: false
+  draft: true
   github:
     owner: "{{ .Env.OWNER }}"
     name: "{{ .Env.REPO }}"
@@ -88,8 +89,8 @@ nfpms:
         dst: /usr/share/fish/vendor_completions.d/{{ .ProjectName }}.fish
       - src: completions/{{ .ProjectName }}.zsh
         dst: /usr/share/zsh/site-functions/_{{ .ProjectName }}
-      - src: manpages/{{ .ProjectName }}.1.gz
-        dst: /usr/share/man/man1/{{ .ProjectName }}.1.gz
+      - src: manpages/*.1.gz
+        dst: /usr/share/man/man1/
     # Native dpkg-sig / rpm --checksig. Empty GPG_KEY_FILE skips signing on snapshot.
     # Passphrase: NFPM_PASSPHRASE (or NFPM_*_PASSPHRASE).
     deb:
@@ -155,7 +156,7 @@ nix:
     path: "{{ .Env.NUR_PATH }}"
     license: mit
     extra_install: |-
-      installManPage manpages/{{ .ProjectName }}.1.gz
+      installManPage manpages/*.1.gz
       installShellCompletion --cmd {{ .ProjectName }} \
         --bash <($out/bin/{{ .ProjectName }} completion bash) \
         --fish <($out/bin/{{ .ProjectName }} completion fish) \

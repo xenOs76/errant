@@ -8,6 +8,7 @@ cd "$root"
 
 args=(release --snapshot --clean --skip=sign)
 
+cfg=""
 if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
   echo "no commits yet; snapshot without source archive (git archive needs HEAD)" >&2
   cfg="$(mktemp)"
@@ -22,6 +23,11 @@ if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
     { print }
   ' .goreleaser.yaml >"$cfg"
   args+=(--config "$cfg")
+fi
+
+if [[ -n "$cfg" ]]; then
+  goreleaser "${args[@]}"
+  exit $?
 fi
 
 exec goreleaser "${args[@]}"

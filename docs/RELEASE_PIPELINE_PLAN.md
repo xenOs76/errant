@@ -107,8 +107,9 @@ Comparison between `/home/xeno/git/gitea/go-cli-template` and `/home/xeno/git/gi
      2. `goreleaser_test` (`needs: code_checks`) — installs Syft, runs `goreleaser release --snapshot --clean --skip=sign`
      3. `goreleaser` (`needs: goreleaser_test`) — installs Syft, runs `goreleaser release --clean --skip=sign`
 
-3. **Gitea Repository Secrets Prerequisite**:
-   - Verify `GITEATOKEN` is configured in `xeno/errant` Gitea repository Actions secrets (with write permission for releases and `xeno/nur` if NUR publishing is enabled).
+3. **GitHub Repository Secrets Prerequisite**:
+   - Configure `RELEASE_GPG_PUBLIC_KEY` in `xenOs76/errant` repository secrets or variables for `verify_tag_signature` on tag pushes.
+   - Configure `NUR_TOKEN` (Fine-Grained PAT with `Contents` and `Pull requests` read/write on `xenOs76/nur`) in `xenOs76/errant` repository secrets when NUR publishing is enabled.
 
 ---
 

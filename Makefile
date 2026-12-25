@@ -67,6 +67,5 @@ signed-tag: ## GPG-sign an annotated tag; TAG=0.2.0 is required
 bump-signed: ## cz bump, then replace the new tag with a GPG-signed tag
 	cz bump
 	@tag=$$(git describe --tags --abbrev=0); \
-		git tag -d "$$tag"; \
-		git tag -s -m "$$tag" "$$tag"; \
+		git tag -f -s -m "$$tag" "$$tag"; \
 		echo "signed tag $$tag"

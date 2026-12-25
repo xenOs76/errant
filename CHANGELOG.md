@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **CLI Version & Manpage Generation**: Added `errant version` / `-v` / `--version` flag (`internal/cli/version.go`) and hidden `errant man` command (`internal/cli/man.go`) for automated shell completions and manpages.
-- **Release & CI/CD Pipeline (`go-cli-template`)**: Adopted `Makefile`, `.goreleaser.yaml` (Linux `amd64`/`arm64` binaries, `.deb`/`.rpm` packages, SBOMs, and Nix NUR package), `.testcoverage.yml`, `.cz.toml`, and `.gitea/workflows/` (`codeChecks.yml`, `release.yml`).
+- **Release & CI/CD Pipeline (`go-cli-template`)**: Adopted `Makefile`, `.goreleaser.yaml` (Linux `amd64`/`arm64` binaries, `.deb`/`.rpm` packages, SBOMs, and Nix NUR package), `.testcoverage.yml`, `.cz.toml`, and `.github/workflows/` (`codeChecks.yml`, `release.yml`).
 
 ### Changed
 
