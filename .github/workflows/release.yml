@@ -183,6 +183,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     name: GoReleaser release, Cosign sign & attest
     runs-on: ubuntu-latest
+    environment: release
     needs:
       - code_checks
       - goreleaser_smoke
@@ -208,6 +209,19 @@ jobs:
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
+      - name: Check no existing public release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF#refs/tags/}"
+          if is_draft=$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "${is_draft}" = "false" ]; then
+              echo "refusing to upload unverified assets to existing public release ${tag}" >&2
+              exit 1
+            fi
+          fi
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
@@ -215,8 +229,7 @@ jobs:
           version: "~> v2"
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NUR_TOKEN: ${{ secrets.NUR_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_GORELEASER_TOKEN }}
 
       - name: Verify Cosign signatures
         run: |
@@ -237,7 +250,7 @@ jobs:
             cosign verify-blob \
               --bundle "${bundle}" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              --certificate-identity-regexp "^https://github\.com/${{ github.repository }}/\.github/workflows/release\.yml@.*$" \
+              --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}" \
               "${artifact}"
           done
 

@@ -170,15 +170,25 @@ errant version
 Release artifacts (`.tar.gz`, `.deb`, `.rpm`, and `*_checksums.txt`) are signed with Sigstore Cosign (`.sigstore.json` bundles) and include GitHub SLSA Build Provenance attestations:
 
 ```bash
-# Verify a release artifact with Cosign
-cosign verify-blob \
-  --bundle errant_<version>_checksums.txt.sigstore.json \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp "https://github.com/xenOs76/errant/.github/workflows/release.yml@.*" \
-  errant_<version>_checksums.txt
+VERSION=0.2.0
+CHECKSUMS="errant_${VERSION}_checksums.txt"
+ARTIFACT="errant_${VERSION}_Linux_x86_64.tar.gz"
 
-# Verify GitHub Build Provenance attestation
-gh attestation verify errant_<version>_Linux_x86_64.tar.gz --owner xenOs76
+# 1. Verify the checksums file with Cosign
+cosign verify-blob \
+  --bundle "${CHECKSUMS}.sigstore.json" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/xenOs76/errant/.github/workflows/release.yml@refs/tags/${VERSION}" \
+  "${CHECKSUMS}"
+
+# 2. Verify GitHub Build Provenance attestation for the archive
+gh attestation verify "${ARTIFACT}" \
+  --repo xenOs76/errant \
+  --signer-workflow xenOs76/errant/.github/workflows/release.yml \
+  --source-ref "refs/tags/${VERSION}"
+
+# 3. Verify the downloaded archive matches the signed checksums
+sha256sum --ignore-missing -c "${CHECKSUMS}"
 ```
 
 ---

@@ -10,7 +10,7 @@ env:
   - REPO=errant
   - HOMEPAGE=https://github.com/xenOs76/errant
   - NUR_OWNER=xenOs76
-  - NUR_REPO=nur
+  - NUR_REPO=nur-packages
   - NUR_PATH=pkgs/errant/default.nix
 
 dist: ./dist/
@@ -144,7 +144,6 @@ nix:
       owner: "{{ .Env.NUR_OWNER }}"
       name: "{{ .Env.NUR_REPO }}"
       branch: "errant-{{ .Version }}"
-      token: '{{ envOrDefault "NUR_TOKEN" "" }}'
       pull_request:
         enabled: true
         base:
