@@ -21,6 +21,8 @@ const (
 		"Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2"
 )
 
+// TODO: Generalize and embed box aliases from an external YAML file (and/or allow user overrides)
+// instead of maintaining this hardcoded map in Go source.
 var defaultBoxAliases = map[string]string{
 	// Ubuntu
 	"ubuntu/resolute64": "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img",

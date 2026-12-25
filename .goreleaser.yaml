@@ -1,0 +1,170 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# vim: set ts=2 sw=2 tw=0 fo=cnqoj
+# yamllint disable rule:line-length
+---
+version: 2
+
+project_name: errant
+env:
+  - OWNER=xenOs76
+  - REPO=errant
+  - HOMEPAGE=https://github.com/xenOs76/errant
+  - NUR_OWNER=xenOs76
+  - NUR_REPO=nur-packages
+  - NUR_PATH=pkgs/errant/default.nix
+
+dist: ./dist/
+
+force_token: github
+
+release:
+  disable: false
+  skip_upload: false
+  draft: true
+  github:
+    owner: "{{ .Env.OWNER }}"
+    name: "{{ .Env.REPO }}"
+
+source:
+  enabled: true
+
+before:
+  hooks:
+    - go mod download
+    - go mod tidy
+    - go test ./...
+    - rm -rf completions manpages
+    - mkdir -p completions manpages
+    - sh -c 'go run . completion bash > completions/{{ .ProjectName }}.bash'
+    - sh -c 'go run . completion zsh > completions/{{ .ProjectName }}.zsh'
+    - sh -c 'go run . completion fish > completions/{{ .ProjectName }}.fish'
+    - sh -c 'go run . man --dest-dir manpages'
+    - sh -c 'gzip manpages/*'
+
+builds:
+  - id: cli
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X {{ .ModulePath }}/internal/cli.Version={{.Version}}
+
+archives:
+  - name_template: >-
+      {{ .ProjectName }}_{{- .Version }}_{{- title .Os }}_{{- if eq .Arch "amd64" }}x86_64{{- else }}{{ .Arch }}{{ end }}
+    wrap_in_directory: false
+    files:
+      - README.md
+      - LICENSE
+      - completions/*
+      - manpages/*
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+  - id: source
+    artifacts: source
+
+nfpms:
+  - maintainer: Zeno Belli <xeno@os76.xyz>
+    vendor: xeno
+    homepage: "{{ .Env.HOMEPAGE }}"
+    description: "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures."
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    release: "1"
+    contents:
+      - src: completions/{{ .ProjectName }}.bash
+        dst: /etc/bash_completion.d/{{ .ProjectName }}
+      - src: completions/{{ .ProjectName }}.fish
+        dst: /usr/share/fish/vendor_completions.d/{{ .ProjectName }}.fish
+      - src: completions/{{ .ProjectName }}.zsh
+        dst: /usr/share/zsh/site-functions/_{{ .ProjectName }}
+      - src: manpages/*.1.gz
+        dst: /usr/share/man/man1/
+    # Native dpkg-sig / rpm --checksig. Empty GPG_KEY_FILE skips signing on snapshot.
+    # Passphrase: NFPM_PASSPHRASE (or NFPM_*_PASSPHRASE).
+    deb:
+      signature:
+        key_file: '{{ envOrDefault "GPG_KEY_FILE" "" }}'
+    rpm:
+      signature:
+        key_file: '{{ envOrDefault "GPG_KEY_FILE" "" }}'
+
+signs:
+  - id: cosign-checksum
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    artifacts: checksum
+    args:
+      - "sign-blob"
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
+  - id: cosign-archives
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    artifacts: archive
+    args:
+      - "sign-blob"
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
+  - id: cosign-packages
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    artifacts: package
+    args:
+      - "sign-blob"
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
+  - id: cosign-source
+    cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    artifacts: source
+    args:
+      - "sign-blob"
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
+
+nix:
+  - name: "{{ .ProjectName }}"
+    repository:
+      owner: "{{ .Env.NUR_OWNER }}"
+      name: "{{ .Env.NUR_REPO }}"
+      branch: "errant-{{ .Version }}"
+      pull_request:
+        enabled: true
+        base:
+          owner: "{{ .Env.NUR_OWNER }}"
+          name: "{{ .Env.NUR_REPO }}"
+          branch: main
+    homepage: "{{ .Env.HOMEPAGE }}"
+    description: "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures."
+    path: "{{ .Env.NUR_PATH }}"
+    license: mit
+    extra_install: |-
+      installManPage manpages/*.1.gz
+      installShellCompletion --cmd {{ .ProjectName }} \
+        --bash <($out/bin/{{ .ProjectName }} completion bash) \
+        --fish <($out/bin/{{ .ProjectName }} completion fish) \
+        --zsh <($out/bin/{{ .ProjectName }} completion zsh)
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

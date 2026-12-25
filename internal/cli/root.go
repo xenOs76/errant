@@ -21,6 +21,9 @@ type EngineRunner interface {
 	GetDomainStatus(ctx context.Context, domainName string) string
 }
 
+// Version is the build version, overridden at link time via -ldflags.
+var Version = "dev"
+
 var (
 	configFile   string
 	topologyName string
@@ -41,8 +44,9 @@ var (
 // NewRootCmd constructs the primary errant command line interface.
 func NewRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
-		Use:   "errant",
-		Short: "Errant: modern, free-software local multi-node VM orchestrator",
+		Use:     "errant",
+		Version: Version,
+		Short:   "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures",
 		Long: `Errant is a lightweight, declarative local virtual machine orchestrator
 designed as a modern alternative to HashiCorp Vagrant. It leverages Pulumi, Libvirt/KVM,
 and Cloud-Init for fast, reproducible multi-node topologies.`,
@@ -67,6 +71,8 @@ and Cloud-Init for fast, reproducible multi-node topologies.`,
 	rootCmd.AddCommand(newValidateCmd())
 	rootCmd.AddCommand(newImageCmd())
 	rootCmd.AddCommand(newStepsCmd())
+	rootCmd.AddCommand(newVersionCmd())
+	rootCmd.AddCommand(newManCmd())
 
 	return rootCmd
 }

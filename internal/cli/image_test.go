@@ -30,11 +30,7 @@ func TestIsImageFile(t *testing.T) {
 
 func TestImageListCmd(t *testing.T) {
 	tmpCache := t.TempDir()
-
-	origCache := os.Getenv("ERRANT_CACHE_DIR")
-	defer func() { _ = os.Setenv("ERRANT_CACHE_DIR", origCache) }()
-
-	_ = os.Setenv("ERRANT_CACHE_DIR", tmpCache)
+	t.Setenv("ERRANT_CACHE_DIR", tmpCache)
 
 	// Create fake images
 	f1 := filepath.Join(tmpCache, "fake-ubuntu.qcow2")
@@ -62,11 +58,7 @@ func TestImageListCmd(t *testing.T) {
 
 func TestImagePruneCmd(t *testing.T) {
 	tmpCache := t.TempDir()
-
-	origCache := os.Getenv("ERRANT_CACHE_DIR")
-	defer func() { _ = os.Setenv("ERRANT_CACHE_DIR", origCache) }()
-
-	_ = os.Setenv("ERRANT_CACHE_DIR", tmpCache)
+	t.Setenv("ERRANT_CACHE_DIR", tmpCache)
 
 	partFile := filepath.Join(tmpCache, "download.qcow2.part")
 	if err := os.WriteFile(partFile, []byte("temp"), 0o644); err != nil {
@@ -132,5 +124,16 @@ topologies:
 	err := cmd.Execute()
 	if err == nil {
 		t.Fatal("expected error for nonexistent recipe, got nil")
+	}
+}
+
+func TestImageListCmd_EmptyCache(t *testing.T) {
+	t.Setenv("ERRANT_CACHE_DIR", filepath.Join(t.TempDir(), "nonexistent"))
+
+	cmd := NewRootCmd()
+	cmd.SetArgs([]string{"image", "list"})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected empty image list to succeed, got: %v", err)
 	}
 }

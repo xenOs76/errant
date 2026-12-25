@@ -157,10 +157,7 @@ func renderBar(ratio float64, width int) string {
 		ratio = 1
 	}
 
-	filled := int(ratio * float64(width))
-	if filled > width {
-		filled = width
-	}
+	filled := min(int(ratio*float64(width)), width)
 
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 }

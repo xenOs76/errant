@@ -107,7 +107,7 @@ func TestLibvirtManagerCreateAndRevert(t *testing.T) {
 	defer cleanup()
 
 	mgr := NewLibvirtManager()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := mgr.Create(ctx, "proj-vm", "errant-step-0", "base", "disk"); err != nil {
 		t.Fatalf("Create failed: %v", err)
@@ -129,7 +129,7 @@ func TestLibvirtManagerListAndCleanup(t *testing.T) {
 	defer cleanup()
 
 	mgr := NewLibvirtManager()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	snaps, err := mgr.List(ctx, "proj-vm")
 	if err != nil {
@@ -149,6 +149,89 @@ func TestLibvirtManagerListAndCleanup(t *testing.T) {
 	if got := countCommands(recorded, "snapshot-delete"); got != 2 {
 		t.Errorf("expected 2 prefixed snapshots deleted, got %d", got)
 	}
+}
+
+func TestLibvirtManagerLiveModeAndDelete(t *testing.T) {
+	var recorded [][]string
+
+	cleanup := withMockedVirsh(t, &recorded)
+	defer cleanup()
+
+	mgr := NewLibvirtManager()
+	ctx := t.Context()
+
+	// Live-mode on a running domain must not shut down the VM.
+	origLiveExec := execCommand
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if strings.Contains(strings.Join(args, " "), "domstate") {
+			recorded = append(recorded, append([]string{name}, args...))
+
+			return exec.CommandContext(ctx, "printf", "running\n")
+		}
+
+		return origLiveExec(ctx, name, args...)
+	}
+
+	if err := mgr.Create(ctx, "proj-vm", "errant-user-live", "live snap", "live"); err != nil {
+		t.Fatalf("Create live failed: %v", err)
+	}
+
+	if countCommands(recorded, "shutdown") != 0 {
+		t.Errorf("expected no shutdown in live mode, got: %v", recorded)
+	}
+
+	execCommand = origLiveExec
+
+	if err := mgr.Delete(ctx, "proj-vm", "errant-user-live"); err != nil {
+		t.Fatalf("Delete failed: %v", err)
+	}
+
+	if !hasCommandArg(recorded, "snapshot-delete", "errant-user-live") {
+		t.Errorf("expected snapshot-delete command, got: %v", recorded)
+	}
+
+	// Test running domain disk-mode shutdown + restart cycle
+	var runningRecorded [][]string
+
+	origExec := execCommand
+	defer func() { execCommand = origExec }()
+
+	domstateCalls := 0
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		runningRecorded = append(runningRecorded, append([]string{name}, args...))
+
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "domstate") {
+			domstateCalls++
+			if domstateCalls == 1 {
+				return exec.CommandContext(ctx, "printf", "running\n")
+			}
+
+			return exec.CommandContext(ctx, "printf", "shut off\n")
+		}
+
+		return exec.CommandContext(ctx, "true")
+	}
+
+	if err := mgr.Create(ctx, "proj-vm", "errant-step-1", "running disk snap", ""); err != nil {
+		t.Fatalf("Create on running domain failed: %v", err)
+	}
+
+	if !hasCommandSequence(runningRecorded, "shutdown", "snapshot-create-as", "start") {
+		t.Errorf("expected shutdown -> snapshot-create-as -> start order, got: %v", runningRecorded)
+	}
+}
+
+func hasCommandSequence(recorded [][]string, seq ...string) bool {
+	idx := 0
+
+	for _, cmd := range recorded {
+		if idx < len(seq) && strings.Contains(strings.Join(cmd, " "), seq[idx]) {
+			idx++
+		}
+	}
+
+	return idx == len(seq)
 }
 
 func hasCommandArg(recorded [][]string, substrA, substrB string) bool {

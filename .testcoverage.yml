@@ -1,0 +1,12 @@
+profile: cover.out
+
+threshold:
+  file: 70
+  package: 80
+  total: 80
+
+exclude:
+  paths:
+    - main\.go$
+    # Live Pulumi Automation API & virsh lifecycle wrapper (integration-only)
+    - internal/pulumi/runner\.go$

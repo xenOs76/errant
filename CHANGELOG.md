@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- **CLI Version & Manpage Generation**: Added `errant version` / `-v` / `--version` flag (`internal/cli/version.go`) and hidden `errant man` command (`internal/cli/man.go`) for automated shell completions and manpages.
+- **Release & CI/CD Pipeline (`go-cli-template`)**: Adopted `Makefile`, `.goreleaser.yaml` (Linux `amd64`/`arm64` binaries, `.deb`/`.rpm` packages, SBOMs, and Nix NUR package), `.testcoverage.yml`, `.cz.toml`, and `.github/workflows/` (`codeChecks.yml`, `release.yml`).
+
+### Changed
+
+- **Validation & Linter Alignment**: Updated `.golangci.yml`, expanded unit tests across `internal/builder`, `internal/cache`, `internal/cli`, `internal/pulumi`, and `internal/snapshot`, and added release/validation tooling to `shell.nix`.
+
+## [0.1.3] - 2026-12-13
+
+### Changed
+
+- **Libvirt CPU Mode**: Enabled `host-passthrough` CPU mode for created Libvirt domains (`internal/pulumi/program.go`).
+- **`k8s-homelab` Example Defaults**: Explicitly configured `snapshot_mode: disk` and removed the explicit `storage_pool: vmstore` and `virtiofs` `synced_folders` entries from `examples/k8s-homelab/Errantfile.yaml`.
+
 ## [0.1.2] - 2026-11-19
 
 ### Added

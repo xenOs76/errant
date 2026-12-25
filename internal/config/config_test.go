@@ -361,12 +361,7 @@ func TestFindConfigFileSearch(t *testing.T) {
 		t.Fatalf("writing Errantfile: %v", err)
 	}
 
-	origDir, _ := os.Getwd()
-	defer func() {
-		_ = os.Chdir(origDir)
-	}()
-
-	_ = os.Chdir(subDir)
+	t.Chdir(subDir)
 
 	found, err := FindConfigFile("")
 	if err != nil {

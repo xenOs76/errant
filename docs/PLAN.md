@@ -1,5 +1,5 @@
 # Errant: Architecture & Implementation Plan
-**A Modern, Free-Software Multi-Node Local Virtualization Orchestrator**
+**A wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures.**
 
 ---
 

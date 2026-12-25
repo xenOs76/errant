@@ -1,7 +1,6 @@
 package pulumi
 
 import (
-	"context"
 	"testing"
 
 	"github.com/xenos76/errant/internal/config"
@@ -9,7 +8,7 @@ import (
 
 func TestRunnerGetDomainStatus(t *testing.T) {
 	runner := NewRunner(t.TempDir(), "test-proj")
-	ctx := context.Background()
+	ctx := t.Context()
 
 	// An uncreated or destroyed domain should report "not created"
 	status := runner.GetDomainStatus(ctx, "nonexistent-domain-test-xyz")
@@ -20,7 +19,7 @@ func TestRunnerGetDomainStatus(t *testing.T) {
 
 func TestRunnerStartNoOpOnUncreated(t *testing.T) {
 	runner := NewRunner(t.TempDir(), "test-proj")
-	ctx := context.Background()
+	ctx := t.Context()
 
 	cluster := &config.ResolvedCluster{
 		Project: "test-proj",

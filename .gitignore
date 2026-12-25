@@ -21,4 +21,10 @@ dist/
 
 # Test coverage
 cover.out
+cover-*.out
+cover.html
 coverage.html
+
+# GoReleaser generated artifacts
+completions/
+manpages/

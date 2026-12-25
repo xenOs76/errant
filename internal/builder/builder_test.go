@@ -146,3 +146,125 @@ func TestGenerateNixConfig(t *testing.T) {
 		t.Error("generated config missing inline configuration")
 	}
 }
+
+func TestParseNixURIErrorsAndCacheKeyDefaults(t *testing.T) {
+	if _, err := ParseNixURI("https://example.com/img.qcow2"); err == nil {
+		t.Fatal("expected error for non-nix URI")
+	}
+
+	if _, err := ParseNixURI("nix://channel:nixos-26.05?%zz"); err == nil {
+		t.Fatal("expected error for invalid query string")
+	}
+
+	cacheName := CacheKey("", config.ImageBuildConfig{
+		Channel: "nixos-26.05",
+		Modules: []string{"./extra.nix"},
+	})
+	if !strings.HasPrefix(cacheName, "nixos-26.05-qcow-") {
+		t.Errorf("expected default channel/format prefix, got %s", cacheName)
+	}
+}
+
+func TestResolveBuiltArtifactAndCopyFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	if _, err := resolveBuiltArtifact(filepath.Join(tmpDir, "missing")); err == nil {
+		t.Fatal("expected error for missing outlink")
+	}
+
+	singleFile := filepath.Join(tmpDir, "direct.qcow2")
+	if err := os.WriteFile(singleFile, []byte("diskdata"), 0o600); err != nil {
+		t.Fatalf("writing single file: %v", err)
+	}
+
+	got, err := resolveBuiltArtifact(singleFile)
+	if err != nil || got != singleFile {
+		t.Fatalf("resolveBuiltArtifact(file) = (%q, %v), want %q", got, err, singleFile)
+	}
+
+	outDir := filepath.Join(tmpDir, "out-dir")
+	if err := os.MkdirAll(outDir, 0o750); err != nil {
+		t.Fatalf("creating out dir: %v", err)
+	}
+
+	if _, err := resolveBuiltArtifact(outDir); err == nil {
+		t.Fatal("expected error for empty output dir")
+	}
+
+	otherFile := filepath.Join(outDir, "raw.bin")
+	if err := os.WriteFile(otherFile, []byte("raw"), 0o600); err != nil {
+		t.Fatalf("writing raw file: %v", err)
+	}
+
+	if got, err := resolveBuiltArtifact(outDir); err != nil || got != otherFile {
+		t.Fatalf("resolveBuiltArtifact(fallback) = (%q, %v), want %q", got, err, otherFile)
+	}
+
+	qcowFile := filepath.Join(outDir, "nixos.qcow2")
+	if err := os.WriteFile(qcowFile, []byte("qcow"), 0o600); err != nil {
+		t.Fatalf("writing qcow2 file: %v", err)
+	}
+
+	if got, err := resolveBuiltArtifact(outDir); err != nil || got != qcowFile {
+		t.Fatalf("resolveBuiltArtifact(qcow2) = (%q, %v), want %q", got, err, qcowFile)
+	}
+
+	dst := filepath.Join(tmpDir, "copied.qcow2")
+	if err := copyFile(qcowFile, dst); err != nil {
+		t.Fatalf("copyFile failed: %v", err)
+	}
+
+	if err := copyFile(filepath.Join(tmpDir, "nope"), dst); err == nil {
+		t.Fatal("expected error copying missing source")
+	}
+}
+
+func TestBuildImageMockedNixAndCacheHit(t *testing.T) {
+	origPath := os.Getenv("PATH")
+	binDir := t.TempDir()
+	cacheDir := t.TempDir()
+
+	// Missing nix in PATH
+	t.Setenv("PATH", binDir)
+
+	cfg := config.ImageBuildConfig{Channel: "nixos-26.05", Modules: []string{"./mod.nix"}}
+	if _, err := BuildImage(t.Context(), "test-img", cfg, cacheDir); err == nil {
+		t.Fatal("expected error when nix is not in PATH")
+	}
+
+	// Fake nix binary that creates the -o output directory with a qcow2 file
+	fakeNix := filepath.Join(binDir, "nix")
+	script := "#!/bin/sh\n" +
+		"while [ \"$#\" -gt 0 ]; do\n" +
+		"  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n" +
+		"  shift\n" +
+		"done\n" +
+		"mkdir -p \"$out\"\n" +
+		"printf 'fake-qcow2' > \"$out/nixos.qcow2\"\n"
+
+	if err := os.WriteFile(fakeNix, []byte(script), 0o755); err != nil {
+		t.Fatalf("writing fake nix: %v", err)
+	}
+
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+origPath)
+
+	builtPath, err := BuildImage(t.Context(), "test-img", cfg, cacheDir)
+	if err != nil {
+		t.Fatalf("BuildImage failed: %v", err)
+	}
+
+	// Replace fake nix with a failing executable to prove cache hit skips rebuild.
+	if err := os.WriteFile(fakeNix, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("rewriting fake nix: %v", err)
+	}
+
+	// Second call should hit cache immediately without invoking nix
+	cachedPath, err := BuildImage(t.Context(), "test-img", cfg, cacheDir)
+	if err != nil {
+		t.Fatalf("BuildImage cache hit failed: %v", err)
+	}
+
+	if cachedPath != builtPath {
+		t.Errorf("expected cached path %s, got %s", builtPath, cachedPath)
+	}
+}

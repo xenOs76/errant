@@ -3,7 +3,9 @@ package cache
 import (
 	"bytes"
 	"io"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestFormatBytes(t *testing.T) {
@@ -77,4 +79,47 @@ func TestProgressReader(t *testing.T) {
 	}
 
 	pr.finish()
+}
+
+func TestProgressReaderTTYAndETA(t *testing.T) {
+	pr := newProgressReader(bytes.NewReader(nil), 1000)
+	pr.isTTY = true
+	pr.startTime = time.Now().Add(-2 * time.Second)
+	pr.lastPrint = time.Now().Add(-1 * time.Second)
+	pr.downloaded = 500
+
+	speed := pr.calculateSpeed(time.Now())
+	if speed == "-- MB/s" {
+		t.Errorf("expected computed speed, got %q", speed)
+	}
+
+	if eta := pr.calculateETA(); !strings.HasPrefix(eta, "ETA ") {
+		t.Errorf("expected ETA prefix, got %q", eta)
+	}
+
+	pr.total = 100000
+	if eta := pr.calculateETA(); !strings.Contains(eta, "m") {
+		t.Errorf("expected minutes ETA for large remaining bytes, got %q", eta)
+	}
+
+	pr.downloaded = pr.total
+	if eta := pr.calculateETA(); eta != "ETA 0s" {
+		t.Errorf("expected ETA 0s when complete, got %q", eta)
+	}
+
+	pr.renderTTY(speed)
+	pr.finish()
+
+	prUnknown := newProgressReader(bytes.NewReader(nil), -1)
+	prUnknown.isTTY = true
+	prUnknown.startTime = time.Now().Add(-time.Second)
+	prUnknown.downloaded = 256
+	prUnknown.renderTTY("256 B/s")
+	prUnknown.finish()
+
+	prNonTTY := newProgressReader(bytes.NewReader(nil), 100)
+	prNonTTY.isTTY = false
+	prNonTTY.downloaded = 50
+	prNonTTY.lastPct = 50
+	prNonTTY.finish()
 }
