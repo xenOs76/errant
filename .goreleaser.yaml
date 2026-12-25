@@ -141,14 +141,14 @@ signs:
 nix:
   - name: "{{ .ProjectName }}"
     repository:
-      owner: "{{ .Env.NUR_OWNER }}"
-      name: "{{ .Env.NUR_REPO }}"
+      owner: xenOs76
+      name: nur-packages
       branch: "errant-{{ .Version }}"
       pull_request:
         enabled: true
         base:
-          owner: "{{ .Env.NUR_OWNER }}"
-          name: "{{ .Env.NUR_REPO }}"
+          owner: xenOs76
+          name: nur-packages
           branch: main
     homepage: "{{ .Env.HOMEPAGE }}"
     description: "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures."
