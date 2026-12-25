@@ -76,7 +76,7 @@ nfpms:
   - maintainer: Zeno Belli <xeno@os76.xyz>
     vendor: xeno
     homepage: "{{ .Env.HOMEPAGE }}"
-    description: "Errant: modern, free-software local multi-node VM orchestrator."
+    description: "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures."
     license: MIT
     formats:
       - deb
@@ -152,7 +152,7 @@ nix:
           name: "{{ .Env.NUR_REPO }}"
           branch: main
     homepage: "{{ .Env.HOMEPAGE }}"
-    description: "Errant: modern, free-software local multi-node VM orchestrator."
+    description: "Errant: a wandering, Linux-native successor to Vagrant for shapeshifting virtualized architectures."
     path: "{{ .Env.NUR_PATH }}"
     license: mit
     extra_install: |-
