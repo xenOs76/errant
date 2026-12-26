@@ -282,7 +282,7 @@ errant version
 Release artifacts (`.tar.gz`, `.deb`, `.rpm`, and `*_checksums.txt`) are signed with Sigstore Cosign (`.sigstore.json` bundles) and include GitHub SLSA Build Provenance attestations:
 
 ```bash
-VERSION=0.2.0
+VERSION=0.2.1
 CHECKSUMS="errant_${VERSION}_checksums.txt"
 ARTIFACT="errant_${VERSION}_Linux_x86_64.tar.gz"
 
