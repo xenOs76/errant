@@ -5,6 +5,7 @@ defaults:
   image: https://cloud.debian.org/images/cloud/trixie/daily/latest/debian-13-genericcloud-amd64-daily.qcow2
   image_alias: debian-13
   driver: libvirt
+  snapshot_mode: disk-live
   memory_mb: 2048
   cpus: 2
   root_disk_size: 25G

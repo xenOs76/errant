@@ -1,12 +1,15 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +26,8 @@ func (c *Config) ResolveCluster(topologyName string) (*ResolvedCluster, error) {
 	}
 
 	topo := c.Topologies[selectedTopology]
-	resolvedNet := c.resolveNetwork()
+	resolvedNets := c.resolveNetworks(topo)
+	resolvedNet := resolvedNets[0]
 	sshDef := c.resolveSSHDefaults()
 
 	var resolvedNodes []ResolvedNode
@@ -35,7 +39,7 @@ func (c *Config) ResolveCluster(topologyName string) (*ResolvedCluster, error) {
 		}
 
 		for idx := 1; idx <= count; idx++ {
-			node, err := c.resolveSingleNode(nodeDecl, idx, sshDef)
+			node, err := c.resolveSingleNode(nodeDecl, idx, sshDef, resolvedNets)
 			if err != nil {
 				return nil, fmt.Errorf("failed resolving node %s[%d]: %w", nodeDecl.Name, idx, err)
 			}
@@ -65,6 +69,7 @@ func (c *Config) ResolveCluster(topologyName string) (*ResolvedCluster, error) {
 		SnapshotMode:    snapshotMode,
 		ShutdownTimeout: shutdownTimeout,
 		Network:         resolvedNet,
+		Networks:        resolvedNets,
 		Images:          c.Images,
 		Nodes:           resolvedNodes,
 		GlobalProvision: c.GlobalProvision,
@@ -102,39 +107,92 @@ func (c *Config) selectTopology(name string) (string, error) {
 		return "standard", nil
 	}
 
-	for k := range c.Topologies {
-		return k, nil
+	if len(c.Topologies) == 0 {
+		return "", errors.New("no topologies defined in Errantfile")
 	}
 
-	return "", errors.New("no topologies defined in Errantfile")
+	names := make([]string, 0, len(c.Topologies))
+	for k := range c.Topologies {
+		names = append(names, k)
+	}
+
+	slices.Sort(names)
+
+	return names[0], nil
 }
 
-func (c *Config) resolveNetwork() ResolvedNetwork {
+func (c *Config) resolveNetworks(topo TopologyConfig) []ResolvedNetwork {
+	merged := make(map[string]NetworkConfig, len(c.Networks)+len(topo.Networks))
+	maps.Copy(merged, c.Networks)
+	maps.Copy(merged, topo.Networks)
+
+	if len(merged) == 0 {
+		netCfg := c.resolveNetwork()
+		netCfg.Name = "main"
+
+		return []ResolvedNetwork{netCfg}
+	}
+
+	names := make([]string, 0, len(merged))
+	for k := range merged {
+		names = append(names, k)
+	}
+
+	slices.SortFunc(names, func(a, b string) int {
+		if a == "main" {
+			return -1
+		}
+
+		if b == "main" {
+			return 1
+		}
+
+		return cmp.Compare(a, b)
+	})
+
+	resolved := make([]ResolvedNetwork, 0, len(names))
+	for _, name := range names {
+		resolved = append(resolved, normalizeNetworkConfig(name, merged[name]))
+	}
+
+	return resolved
+}
+
+func normalizeNetworkConfig(name string, raw NetworkConfig) ResolvedNetwork {
 	resolvedNet := ResolvedNetwork{
+		Name:    name,
 		Mode:    "private",
 		Subnet:  "192.168.56.0/24",
-		Bridge:  "virbr56",
+		Bridge:  "virbr-" + name,
 		DHCP:    true,
-		Gateway: c.Network.Gateway,
+		Gateway: raw.Gateway,
 	}
 
-	if c.Network.Mode != "" {
-		resolvedNet.Mode = c.Network.Mode
+	if name == "main" || name == "default" {
+		resolvedNet.Bridge = "virbr56"
 	}
 
-	if c.Network.Subnet != "" {
-		resolvedNet.Subnet = c.Network.Subnet
+	if raw.Mode != "" {
+		resolvedNet.Mode = raw.Mode
 	}
 
-	if c.Network.Bridge != "" {
-		resolvedNet.Bridge = c.Network.Bridge
+	if raw.Subnet != "" {
+		resolvedNet.Subnet = raw.Subnet
 	}
 
-	if c.Network.DHCP != nil {
-		resolvedNet.DHCP = *c.Network.DHCP
+	if raw.Bridge != "" {
+		resolvedNet.Bridge = raw.Bridge
+	}
+
+	if raw.DHCP != nil {
+		resolvedNet.DHCP = *raw.DHCP
 	}
 
 	return resolvedNet
+}
+
+func (c *Config) resolveNetwork() ResolvedNetwork {
+	return normalizeNetworkConfig("main", c.Network)
 }
 
 func (c *Config) resolveSSHDefaults() SSHConfig {
@@ -166,7 +224,12 @@ func (c *Config) resolveSSHDefaults() SSHConfig {
 	return sshDef
 }
 
-func (c *Config) resolveSingleNode(nodeDecl NodeConfig, index int, defaultSSH SSHConfig) (ResolvedNode, error) {
+func (c *Config) resolveSingleNode(
+	nodeDecl NodeConfig,
+	index int,
+	defaultSSH SSHConfig,
+	networks []ResolvedNetwork,
+) (ResolvedNode, error) {
 	var profile ProfileConfig
 
 	if nodeDecl.Profile != "" {
@@ -184,9 +247,14 @@ func (c *Config) resolveSingleNode(nodeDecl NodeConfig, index int, defaultSSH SS
 	memoryMB, cpus, rootDisk := c.resolveSizing(profile, nodeDecl)
 	storagePool := c.resolveStoragePool(profile, nodeDecl)
 
-	ip, err := c.resolveIP(nodeDecl, index)
+	ifaces, err := c.resolveInterfaces(nodeDecl, index, networks)
 	if err != nil {
 		return ResolvedNode{}, err
+	}
+
+	var primaryIP string
+	if len(ifaces) > 0 {
+		primaryIP = ifaces[0].IP
 	}
 
 	disks := c.resolveDisks(profile, nodeDecl, index, storagePool)
@@ -205,7 +273,8 @@ func (c *Config) resolveSingleNode(nodeDecl NodeConfig, index int, defaultSSH SS
 	return ResolvedNode{
 		Name:          name,
 		Role:          role,
-		IP:            ip,
+		IP:            primaryIP,
+		Interfaces:    ifaces,
 		Image:         image,
 		MemoryMB:      memoryMB,
 		CPUs:          cpus,
@@ -299,13 +368,56 @@ func (c *Config) resolveSizing(profile ProfileConfig, nodeDecl NodeConfig) (memo
 	return memoryMB, cpus, rootDisk
 }
 
-func (*Config) resolveIP(nodeDecl NodeConfig, index int) (string, error) {
-	if nodeDecl.IP != "" {
-		return nodeDecl.IP, nil
+func (*Config) resolveInterfaces(
+	nodeDecl NodeConfig,
+	index int,
+	networks []ResolvedNetwork,
+) ([]ResolvedNodeInterface, error) {
+	if len(nodeDecl.Interfaces) > 0 {
+		netSet := make(map[string]struct{}, len(networks))
+		for _, n := range networks {
+			netSet[n.Name] = struct{}{}
+		}
+
+		ifaces := make([]ResolvedNodeInterface, 0, len(nodeDecl.Interfaces))
+		for _, raw := range nodeDecl.Interfaces {
+			if _, ok := netSet[raw.Network]; !ok {
+				return nil, fmt.Errorf("interface references unknown network %q", raw.Network)
+			}
+
+			ip, err := resolveStaticIP(raw.IP, raw.IPStart, index)
+			if err != nil {
+				return nil, err
+			}
+
+			ifaces = append(ifaces, ResolvedNodeInterface{
+				Network: raw.Network,
+				IP:      ip,
+			})
+		}
+
+		return ifaces, nil
 	}
 
-	if nodeDecl.IPStart != "" {
-		return calculateOffsetIP(nodeDecl.IPStart, index-1)
+	ip, err := resolveStaticIP(nodeDecl.IP, nodeDecl.IPStart, index)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(networks) > 0 {
+		return []ResolvedNodeInterface{{Network: networks[0].Name, IP: ip}}, nil
+	}
+
+	return nil, nil
+}
+
+func resolveStaticIP(ip, ipStart string, index int) (string, error) {
+	if ip != "" {
+		return ip, nil
+	}
+
+	if ipStart != "" {
+		return calculateOffsetIP(ipStart, index-1)
 	}
 
 	return "", nil

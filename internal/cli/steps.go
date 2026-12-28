@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/xenos76/errant/internal/config"
 	"github.com/xenos76/errant/internal/snapshot"
+	"github.com/xenos76/errant/internal/tui"
 )
 
 var validCustomStepName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -65,7 +66,7 @@ func newStepsApplyCmd() *cobra.Command {
 		Use:   "apply [<step-index-or-name>]",
 		Short: "Apply pending lifecycle steps up to the target step and freeze snapshots",
 		Args:  cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(_ *cobra.Command, args []string) error {
 			ctx := context.Background()
 
 			cluster, cfgPath, err := loadResolvedCluster()
@@ -93,11 +94,26 @@ func newStepsApplyCmd() *cobra.Command {
 			}
 
 			mgr := snapshotManagerFactory()
+			taskName := fmt.Sprintf("Apply steps through %d", targetIdx)
+			title := fmt.Sprintf("Errant — Applying steps (%s)", cluster.Topology)
 
-			return applyStepsWithOpts(ctx, cmd.OutOrStdout(), mgr, cluster, applyOptions{
-				SSHConfigFile: sshConfigFile,
-				TargetIdx:     targetIdx,
-				Force:         force,
+			return runWithTUI(ctx, title, []string{taskName}, func(r *tui.Runner) error {
+				r.StartTask(0)
+
+				err := applyStepsWithOpts(ctx, r.LogWriter(), mgr, cluster, applyOptions{
+					SSHConfigFile: sshConfigFile,
+					TargetIdx:     targetIdx,
+					Force:         force,
+				})
+				if err != nil {
+					r.FailTask(0)
+
+					return err
+				}
+
+				r.CompleteTask(0)
+
+				return nil
 			})
 		},
 	}

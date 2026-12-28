@@ -1,3 +1,4 @@
+// Package builder builds and caches VM base images via nixos-generators and QEMU/libvirt golden-VM pipelines.
 package builder
 
 import (
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/xenos76/errant/internal/config"
@@ -80,6 +82,15 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	_, _ = h.Write([]byte(cfg.Builder))
 	_, _ = h.Write([]byte(cfg.Channel))
 	_, _ = h.Write([]byte(cfg.Flake))
+	_, _ = h.Write([]byte(cfg.Source))
+
+	_, _ = h.Write([]byte(cfg.Playbook))
+	if cfg.Playbook != "" {
+		if data, err := os.ReadFile(cfg.Playbook); err == nil {
+			_, _ = h.Write(data)
+		}
+	}
+
 	_, _ = h.Write([]byte(format))
 	_, _ = h.Write([]byte(cfg.Inline))
 
@@ -90,6 +101,9 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	for _, m := range cfg.Modules {
 		_, _ = h.Write([]byte(m))
 	}
+
+	writeSortedMapHash(h, cfg.ExtraVars)
+	writeSortedMapHash(h, cfg.Env)
 
 	hash := hex.EncodeToString(h.Sum(nil))[:12]
 
@@ -104,6 +118,23 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	base = strings.ReplaceAll(base, "/", "-")
 
 	return fmt.Sprintf("%s-%s-%s.qcow2", base, format, hash)
+}
+
+func writeSortedMapHash(h io.Writer, m map[string]string) {
+	if len(m) == 0 {
+		return
+	}
+
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+
+	slices.Sort(keys)
+
+	for _, k := range keys {
+		_, _ = io.WriteString(h, k+"="+m[k])
+	}
 }
 
 // BuildImage builds a declarative NixOS image and caches it in cacheDir.

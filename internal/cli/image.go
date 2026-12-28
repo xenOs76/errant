@@ -12,6 +12,7 @@ import (
 	"github.com/xenos76/errant/internal/builder"
 	"github.com/xenos76/errant/internal/cache"
 	"github.com/xenos76/errant/internal/config"
+	"github.com/xenos76/errant/internal/tui"
 )
 
 func newImageCmd() *cobra.Command {
@@ -149,16 +150,25 @@ func buildFromURIOrAlias(ctx context.Context, targetName, cacheDir string) (bool
 	return true, err
 }
 
-func buildDeclaredRecipes(ctx context.Context, cfg *config.Config, targetName, cacheDir, cfgPath string) error {
+func buildDeclaredRecipes(ctx context.Context, cfg *config.Config, targetName, _ /* cacheDir */, cfgPath string) error {
 	if targetName != "" {
-		recipe, ok := cfg.Images[targetName]
-		if !ok {
+		if _, ok := cfg.Images[targetName]; !ok {
 			return fmt.Errorf("image %q not declared in %s", targetName, cfgPath)
 		}
 
-		_, err := builder.BuildImage(ctx, targetName, recipe, cacheDir)
+		return runWithTUI(ctx, "Errant — Building image: "+targetName, []string{targetName}, func(r *tui.Runner) error {
+			r.StartTask(0)
 
-		return err
+			if _, err := cache.ResolveClusterImage(ctx, targetName, cfg.Images); err != nil {
+				r.FailTask(0)
+
+				return err
+			}
+
+			r.CompleteTask(0)
+
+			return nil
+		})
 	}
 
 	if len(cfg.Images) == 0 {
@@ -167,13 +177,26 @@ func buildDeclaredRecipes(ctx context.Context, cfg *config.Config, targetName, c
 		return nil
 	}
 
-	for name, recipe := range cfg.Images {
-		if _, err := builder.BuildImage(ctx, name, recipe, cacheDir); err != nil {
-			return fmt.Errorf("building image %s: %w", name, err)
-		}
+	names := make([]string, 0, len(cfg.Images))
+	for name := range cfg.Images {
+		names = append(names, name)
 	}
 
-	return nil
+	return runWithTUI(ctx, "Errant — Building declared images", names, func(r *tui.Runner) error {
+		for idx, name := range names {
+			r.StartTask(idx)
+
+			if _, err := cache.ResolveClusterImage(ctx, name, cfg.Images); err != nil {
+				r.FailTask(idx)
+
+				return fmt.Errorf("building image %s: %w", name, err)
+			}
+
+			r.CompleteTask(idx)
+		}
+
+		return nil
+	})
 }
 
 func executeBuildImage(ctx context.Context, targetName string) error {

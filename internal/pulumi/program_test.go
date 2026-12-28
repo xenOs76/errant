@@ -2,6 +2,7 @@ package pulumi
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -115,7 +116,7 @@ func TestNewClusterProgram(t *testing.T) {
 	expectedTypes := []string{
 		"libvirt:index/network:Network",
 		"libvirt:index/volume:Volume",
-		"libvirt:index/cloudInitDisk:CloudInitDisk",
+		"libvirt:index/cloudinitDisk:CloudinitDisk",
 		"libvirt:index/domain:Domain",
 	}
 
@@ -154,7 +155,7 @@ func TestClusterProgramCustomStoragePool(t *testing.T) {
 	mocks.mu.Lock()
 	defer mocks.mu.Unlock()
 
-	for _, resName := range []string{"base_image_1", "root_cp_1", "ci_cp_1", "root_worker_1", "ci_worker_1"} {
+	for _, resName := range []string{"base_image_1", "root_cp_1", "ci_vol_cp_1", "root_worker_1", "ci_vol_worker_1"} {
 		if got := mocks.pools[resName]; got != "vmstore" {
 			t.Errorf("expected resource %s in pool 'vmstore', got %q", resName, got)
 		}
@@ -171,5 +172,46 @@ func TestRunnerInitialization(t *testing.T) {
 
 	if runner.BackendURL != "file://"+tmpDir+"/.errant/state" {
 		t.Errorf("expected BackendURL 'file://%s/.errant/state', got: %s", tmpDir, runner.BackendURL)
+	}
+}
+
+func TestMultiNetworkProgramAndCloudInit(t *testing.T) {
+	cluster := newTestCluster()
+	cluster.Networks = []config.ResolvedNetwork{
+		{Name: "main", Mode: "private", Subnet: "192.168.56.0/24", Bridge: "errbr-56", DHCP: true},
+		{Name: "service", Mode: "private", Subnet: "192.168.58.0/24", Bridge: "errbr-58", DHCP: true},
+	}
+	cluster.Nodes[0].Interfaces = []config.ResolvedNodeInterface{
+		{Network: "main", IP: "192.168.56.10"},
+		{Network: "service", IP: "192.168.58.10"},
+	}
+
+	netCfg := renderCloudInitNetworkConfig(cluster.Nodes[0], 0)
+	if !strings.Contains(netCfg, "use-routes: false") {
+		t.Errorf("expected secondary interface use-routes: false in netplan config, got:\n%s", netCfg)
+	}
+
+	mocks := &clusterMocks{}
+
+	err := pulumi.RunErr(func(ctx *pulumi.Context) error {
+		return NewClusterProgram(cluster)(ctx)
+	}, pulumi.WithMocks("test-project", "test-stack", mocks))
+	if err != nil {
+		t.Fatalf("program execution failed: %v", err)
+	}
+
+	mocks.mu.Lock()
+	defer mocks.mu.Unlock()
+
+	netCount := 0
+
+	for _, r := range mocks.resources {
+		if strings.HasPrefix(r, "libvirt:index/network:Network:") {
+			netCount++
+		}
+	}
+
+	if netCount != 2 {
+		t.Errorf("expected 2 libvirt Network resources, got %d (%v)", netCount, mocks.resources)
 	}
 }

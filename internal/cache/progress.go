@@ -35,6 +35,7 @@ func newProgressReader(r io.Reader, total int64) *progressReader {
 	}
 }
 
+// Read reads from the underlying response body and prints throttled download progress.
 func (pr *progressReader) Read(p []byte) (int, error) {
 	n, err := pr.reader.Read(p)
 	if n > 0 {

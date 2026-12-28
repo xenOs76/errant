@@ -1,0 +1,2270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Errantfile — Errant Configuration Reference</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-alt: #f6f8fa;
+      --bg-code: #f0f3f6;
+      --fg: #1f2328;
+      --fg-muted: #59636e;
+      --border: #d0d7de;
+      --accent: #0969da;
+      --badge-req: #cf222e;
+      --badge-type: #0969da;
+      --badge-def: #1a7f37;
+      --badge-enum: #8250df;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --bg-alt: #161b22;
+        --bg-code: #1f242c;
+        --fg: #e6edf3;
+        --fg-muted: #8b949e;
+        --border: #30363d;
+        --accent: #58a6ff;
+        --badge-req: #f85149;
+        --badge-type: #58a6ff;
+        --badge-def: #3fb950;
+        --badge-enum: #bc8cff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.55;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      min-height: 100vh;
+    }
+    nav {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      padding: 1.25rem 1rem;
+      background: var(--bg-alt);
+      border-right: 1px solid var(--border);
+    }
+    nav h1 {
+      font-size: 1.05rem;
+      margin: 0 0 0.25rem;
+    }
+    nav .subtitle {
+      font-size: 0.8rem;
+      color: var(--fg-muted);
+      margin: 0 0 1rem;
+    }
+    #search {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 0.875rem;
+      margin-bottom: 1rem;
+    }
+    nav h2 {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--fg-muted);
+      margin: 1rem 0 0.35rem;
+    }
+    nav ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    nav li a {
+      display: block;
+      padding: 0.24rem 0.45rem;
+      border-radius: 4px;
+      color: var(--fg);
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    nav li a:hover { background: var(--bg-code); color: var(--accent); }
+    main {
+      max-width: 960px;
+      padding: 2rem 2.5rem 4rem;
+    }
+    header.page-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+      margin-bottom: 2rem;
+    }
+    header.page-header h1 { margin: 0 0 0.4rem; }
+    header.page-header p { margin: 0.25rem 0; color: var(--fg-muted); }
+    .section-block { margin-bottom: 2.5rem; }
+    .section-title {
+      font-size: 1.35rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.35rem;
+      margin: 0 0 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .field-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 0.75rem;
+      background: var(--bg-alt);
+    }
+    .field-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 0.35rem;
+    }
+    .field-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .badge-req { color: var(--badge-req); border-color: var(--badge-req); }
+    .badge-type { color: var(--badge-type); }
+    .badge-def { color: var(--badge-def); }
+    .badge-enum { color: var(--badge-enum); }
+    .field-desc { margin: 0.25rem 0; font-size: 0.92rem; }
+    .field-meta {
+      font-size: 0.82rem;
+      color: var(--fg-muted);
+      margin-top: 0.35rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .children {
+      margin-top: 0.75rem;
+      padding-left: 1rem;
+      border-left: 2px solid var(--border);
+    }
+    a.ref-link { color: var(--accent); text-decoration: none; }
+    a.ref-link:hover { text-decoration: underline; }
+    .hidden { display: none !important; }
+    code {
+      background: var(--bg-code);
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.85em;
+    }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; }
+      nav { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      main { padding: 1.25rem; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <h1>Errantfile</h1>
+    <p class="subtitle">Schema Reference</p>
+    <input id="search" type="search" placeholder="Filter fields (e.g. snapshot_mode)..." aria-label="Filter fields">
+    <h2>Top-Level Sections</h2>
+    <ul>
+      
+      <li><a href="#sec-version">version</a></li>
+      
+      <li><a href="#sec-project">project</a></li>
+      
+      <li><a href="#sec-defaults">defaults</a></li>
+      
+      <li><a href="#sec-network">network</a></li>
+      
+      <li><a href="#sec-networks">networks</a></li>
+      
+      <li><a href="#sec-images">images</a></li>
+      
+      <li><a href="#sec-profiles">profiles</a></li>
+      
+      <li><a href="#sec-topologies">topologies</a></li>
+      
+      <li><a href="#sec-global_provision">global_provision</a></li>
+      
+      <li><a href="#sec-steps">steps</a></li>
+      
+    </ul>
+    <h2>Definitions ($defs)</h2>
+    <ul>
+      
+      <li><a href="#def-imageBuildConfig">imageBuildConfig</a></li>
+      
+      <li><a href="#def-networkConfig">networkConfig</a></li>
+      
+      <li><a href="#def-nodeInterface">nodeInterface</a></li>
+      
+      <li><a href="#def-nodeProfile">nodeProfile</a></li>
+      
+      <li><a href="#def-nodeSpec">nodeSpec</a></li>
+      
+      <li><a href="#def-provisionItem">provisionItem</a></li>
+      
+      <li><a href="#def-secondaryDisk">secondaryDisk</a></li>
+      
+      <li><a href="#def-sshConfig">sshConfig</a></li>
+      
+      <li><a href="#def-stepItem">stepItem</a></li>
+      
+      <li><a href="#def-syncedFolder">syncedFolder</a></li>
+      
+      <li><a href="#def-topology">topology</a></li>
+      
+    </ul>
+  </nav>
+
+  <main>
+    <header class="page-header">
+      <h1>Errantfile Configuration Reference</h1>
+      <p>Declarative multi-node virtual machine topology configuration for Errant</p>
+      <p>Schema ID: <code>https://raw.githubusercontent.com/os76/errant/main/schema/errantfile.schema.json</code> &middot; Add <code># yaml-language-server: $schema=../../schema/errantfile.schema.json</code> to your <code>Errantfile.yaml</code> for inline IDE autocomplete.</p>
+    </header>
+
+    
+    <section class="section-block" id="sec-version" data-searchable="version Errant configuration schema version">
+      <h2 class="section-title">version</h2>
+      
+<div class="field-card" id="field-version" data-searchable="version version string Errant configuration schema version 1 2 ">
+  <div class="field-header">
+    <span class="field-path">version</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    <span class="badge badge-enum">1</span><span class="badge badge-enum">2</span>
+  </div>
+  <p class="field-desc">Errant configuration schema version</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-project" data-searchable="project Project or cluster name, used for prefixing domains and volumes">
+      <h2 class="section-title">project</h2>
+      
+<div class="field-card" id="field-project" data-searchable="project project string Project or cluster name, used for prefixing domains and volumes ">
+  <div class="field-header">
+    <span class="field-path">project</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Project or cluster name, used for prefixing domains and volumes</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[a-zA-Z0-9_-]&#43;$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-defaults" data-searchable="defaults Global defaults inherited by all nodes and profiles unless overridden">
+      <h2 class="section-title">defaults</h2>
+      
+<div class="field-card" id="field-defaults" data-searchable="defaults defaults object Global defaults inherited by all nodes and profiles unless overridden ">
+  <div class="field-header">
+    <span class="field-path">defaults</span>
+    
+    <span class="badge badge-type">
+      object
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Global defaults inherited by all nodes and profiles unless overridden</p>
+  
+  
+  <div class="children">
+    
+      
+<div class="field-card" id="field-defaults.box" data-searchable="defaults.box box string Vagrant-style box shorthand (e.g., ubuntu/noble64, debian/bookworm64, nixos/24.11) or image URL ">
+  <div class="field-header">
+    <span class="field-path">defaults.box</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Vagrant-style box shorthand (e.g., ubuntu/noble64, debian/bookworm64, nixos/24.11) or image URL</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.cpus" data-searchable="defaults.cpus cpus integer Default virtual CPU count ">
+  <div class="field-header">
+    <span class="field-path">defaults.cpus</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    <span class="badge badge-def">default: 2</span>
+    
+  </div>
+  <p class="field-desc">Default virtual CPU count</p>
+  
+  <div class="field-meta">
+    
+    
+    minimum: 1 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.driver" data-searchable="defaults.driver driver string Hypervisor driver to use libvirt mock ">
+  <div class="field-header">
+    <span class="field-path">defaults.driver</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: libvirt</span>
+    <span class="badge badge-enum">libvirt</span><span class="badge badge-enum">mock</span>
+  </div>
+  <p class="field-desc">Hypervisor driver to use</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.image" data-searchable="defaults.image image string URL or local path to base cloud image (.qcow2 / .img) ">
+  <div class="field-header">
+    <span class="field-path">defaults.image</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">URL or local path to base cloud image (.qcow2 / .img)</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.image_alias" data-searchable="defaults.image_alias image_alias string Human-friendly alias for the image (e.g., ubuntu-24.04, debian-13, nixos-24.05) ">
+  <div class="field-header">
+    <span class="field-path">defaults.image_alias</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Human-friendly alias for the image (e.g., ubuntu-24.04, debian-13, nixos-24.05)</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.memory_mb" data-searchable="defaults.memory_mb memory_mb integer Default memory allocation in megabytes ">
+  <div class="field-header">
+    <span class="field-path">defaults.memory_mb</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    <span class="badge badge-def">default: 2048</span>
+    
+  </div>
+  <p class="field-desc">Default memory allocation in megabytes</p>
+  
+  <div class="field-meta">
+    
+    
+    minimum: 512 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.root_disk_size" data-searchable="defaults.root_disk_size root_disk_size string Virtual size of root COW disk (e.g. 25G) ">
+  <div class="field-header">
+    <span class="field-path">defaults.root_disk_size</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: 20G</span>
+    
+  </div>
+  <p class="field-desc">Virtual size of root COW disk (e.g. 25G)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[0-9]&#43;[GMKTP]?$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.shutdown_timeout" data-searchable="defaults.shutdown_timeout shutdown_timeout string Graceful VM shutdown timeout before disk snapshots (e.g. &#39;60s&#39;, &#39;180s&#39;, &#39;3m&#39;) ">
+  <div class="field-header">
+    <span class="field-path">defaults.shutdown_timeout</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: 180s</span>
+    
+  </div>
+  <p class="field-desc">Graceful VM shutdown timeout before disk snapshots (e.g. &#39;60s&#39;, &#39;180s&#39;, &#39;3m&#39;)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[0-9]&#43;(s|m|h)$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.snapshot_mode" data-searchable="defaults.snapshot_mode snapshot_mode string Snapshot mode for lifecycle steps: &#39;disk&#39; (shutdown/offline consistent), &#39;live&#39; (online memory&#43;disk), or &#39;disk-live&#39; (online external disk-only with guest agent quiesce) disk live disk-live ">
+  <div class="field-header">
+    <span class="field-path">defaults.snapshot_mode</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: disk</span>
+    <span class="badge badge-enum">disk</span><span class="badge badge-enum">live</span><span class="badge badge-enum">disk-live</span>
+  </div>
+  <p class="field-desc">Snapshot mode for lifecycle steps: &#39;disk&#39; (shutdown/offline consistent), &#39;live&#39; (online memory&#43;disk), or &#39;disk-live&#39; (online external disk-only with guest agent quiesce)</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.ssh" data-searchable="defaults.ssh ssh sshConfig  ">
+  <div class="field-header">
+    <span class="field-path">defaults.ssh</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-sshConfig">sshConfig</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.storage_pool" data-searchable="defaults.storage_pool storage_pool string Libvirt storage pool name for node volumes (e.g. &#39;default&#39;, &#39;vmstore&#39;, or &#39;auto&#39;) ">
+  <div class="field-header">
+    <span class="field-path">defaults.storage_pool</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Libvirt storage pool name for node volumes (e.g. &#39;default&#39;, &#39;vmstore&#39;, or &#39;auto&#39;)</p>
+  
+  
+</div>
+
+    
+      
+<div class="field-card" id="field-defaults.synced_folders" data-searchable="defaults.synced_folders synced_folders array&lt;syncedFolder&gt;  ">
+  <div class="field-header">
+    <span class="field-path">defaults.synced_folders</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-syncedFolder">array&lt;syncedFolder&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+    
+  </div>
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-network" data-searchable="network Private network and bridge configuration">
+      <h2 class="section-title">network</h2>
+      
+<div class="field-card" id="field-network" data-searchable="network network networkConfig Private network and bridge configuration ">
+  <div class="field-header">
+    <span class="field-path">network</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-networkConfig">networkConfig</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Private network and bridge configuration</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-networks" data-searchable="networks Named network definitions for multi-network topologies (e.g. main, service)">
+      <h2 class="section-title">networks</h2>
+      
+<div class="field-card" id="field-networks" data-searchable="networks networks map&lt;string, networkConfig&gt; Named network definitions for multi-network topologies (e.g. main, service) ">
+  <div class="field-header">
+    <span class="field-path">networks</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-networkConfig">map&lt;string, networkConfig&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Named network definitions for multi-network topologies (e.g. main, service)</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-images" data-searchable="images Declarative base image build definitions">
+      <h2 class="section-title">images</h2>
+      
+<div class="field-card" id="field-images" data-searchable="images images map&lt;string, imageBuildConfig&gt; Declarative base image build definitions ">
+  <div class="field-header">
+    <span class="field-path">images</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-imageBuildConfig">map&lt;string, imageBuildConfig&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Declarative base image build definitions</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-profiles" data-searchable="profiles Reusable node classes/profiles (e.g. control-plane, worker, storage-node) to eliminate redundancy">
+      <h2 class="section-title">profiles</h2>
+      
+<div class="field-card" id="field-profiles" data-searchable="profiles profiles map&lt;string, nodeProfile&gt; Reusable node classes/profiles (e.g. control-plane, worker, storage-node) to eliminate redundancy ">
+  <div class="field-header">
+    <span class="field-path">profiles</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-nodeProfile">map&lt;string, nodeProfile&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Reusable node classes/profiles (e.g. control-plane, worker, storage-node) to eliminate redundancy</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-topologies" data-searchable="topologies Named topology profiles (e.g. standard, ha, minimal)">
+      <h2 class="section-title">topologies</h2>
+      
+<div class="field-card" id="field-topologies" data-searchable="topologies topologies map&lt;string, topology&gt; Named topology profiles (e.g. standard, ha, minimal) ">
+  <div class="field-header">
+    <span class="field-path">topologies</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-topology">map&lt;string, topology&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Named topology profiles (e.g. standard, ha, minimal)</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-global_provision" data-searchable="global_provision Provisioning actions applied to all nodes across all topologies">
+      <h2 class="section-title">global_provision</h2>
+      
+<div class="field-card" id="field-global_provision" data-searchable="global_provision global_provision array&lt;provisionItem&gt; Provisioning actions applied to all nodes across all topologies ">
+  <div class="field-header">
+    <span class="field-path">global_provision</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-provisionItem">array&lt;provisionItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Provisioning actions applied to all nodes across all topologies</p>
+  
+  
+</div>
+
+    </section>
+    
+    <section class="section-block" id="sec-steps" data-searchable="steps Ordered lifecycle steps executed after &#39;errant up&#39; (step 0) and frozen into VM snapshots">
+      <h2 class="section-title">steps</h2>
+      
+<div class="field-card" id="field-steps" data-searchable="steps steps array&lt;stepItem&gt; Ordered lifecycle steps executed after &#39;errant up&#39; (step 0) and frozen into VM snapshots ">
+  <div class="field-header">
+    <span class="field-path">steps</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-stepItem">array&lt;stepItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Ordered lifecycle steps executed after &#39;errant up&#39; (step 0) and frozen into VM snapshots</p>
+  
+  
+</div>
+
+    </section>
+    
+
+    <h2 class="section-title">Definitions (<code>$defs</code>)</h2>
+    
+    <section class="section-block" id="def-imageBuildConfig" data-searchable="imageBuildConfig ">
+      <h3 class="section-title">imageBuildConfig</h3>
+      
+      
+        
+<div class="field-card" id="field-imageBuildConfig.builder" data-searchable="imageBuildConfig.builder builder string Image builder engine nixos-generators nix libvirt qemu ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.builder</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: nixos-generators</span>
+    <span class="badge badge-enum">nixos-generators</span><span class="badge badge-enum">nix</span><span class="badge badge-enum">libvirt</span><span class="badge badge-enum">qemu</span>
+  </div>
+  <p class="field-desc">Image builder engine</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.channel" data-searchable="imageBuildConfig.channel channel string Nixpkgs channel version (e.g. nixos-26.05) ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.channel</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Nixpkgs channel version (e.g. nixos-26.05)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.env" data-searchable="imageBuildConfig.env env map&lt;string, string&gt; Environment variables passed into builder invocation ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.env</span>
+    
+    <span class="badge badge-type">
+      map&lt;string, string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Environment variables passed into builder invocation</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.extra_vars" data-searchable="imageBuildConfig.extra_vars extra_vars map&lt;string, string&gt; Extra variables passed to ansible-playbook via --extra-vars ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.extra_vars</span>
+    
+    <span class="badge badge-type">
+      map&lt;string, string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Extra variables passed to ansible-playbook via --extra-vars</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.flake" data-searchable="imageBuildConfig.flake flake string Nix flake reference (e.g. nixpkgs#nixos-26.05) ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.flake</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Nix flake reference (e.g. nixpkgs#nixos-26.05)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.format" data-searchable="imageBuildConfig.format format string Target image format qcow openstack raw-efi iso ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.format</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: qcow</span>
+    <span class="badge badge-enum">qcow</span><span class="badge badge-enum">openstack</span><span class="badge badge-enum">raw-efi</span><span class="badge badge-enum">iso</span>
+  </div>
+  <p class="field-desc">Target image format</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.inline" data-searchable="imageBuildConfig.inline inline string Inline Nix configuration snippet merged into image configuration ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.inline</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Inline Nix configuration snippet merged into image configuration</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.modules" data-searchable="imageBuildConfig.modules modules array&lt;string&gt; Paths to external NixOS module files to import ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.modules</span>
+    
+    <span class="badge badge-type">
+      array&lt;string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Paths to external NixOS module files to import</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.packages" data-searchable="imageBuildConfig.packages packages array&lt;string&gt; Nix packages to include in environment.systemPackages ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.packages</span>
+    
+    <span class="badge badge-type">
+      array&lt;string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Nix packages to include in environment.systemPackages</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.playbook" data-searchable="imageBuildConfig.playbook playbook string Path to Ansible playbook to provision the golden image (for libvirt/qemu builder) ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.playbook</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Path to Ansible playbook to provision the golden image (for libvirt/qemu builder)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-imageBuildConfig.source" data-searchable="imageBuildConfig.source source string URL or local path to base cloud image (for libvirt/qemu) or NixOS configuration file ">
+  <div class="field-header">
+    <span class="field-path">imageBuildConfig.source</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">URL or local path to base cloud image (for libvirt/qemu) or NixOS configuration file</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-networkConfig" data-searchable="networkConfig Private network and bridge configuration">
+      <h3 class="section-title">networkConfig</h3>
+      <p class="field-desc">Private network and bridge configuration</p>
+      
+        
+<div class="field-card" id="field-networkConfig.bridge" data-searchable="networkConfig.bridge bridge string Linux bridge interface name (e.g. virbr56) ">
+  <div class="field-header">
+    <span class="field-path">networkConfig.bridge</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Linux bridge interface name (e.g. virbr56)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-networkConfig.dhcp" data-searchable="networkConfig.dhcp dhcp boolean Whether libvirt manages DHCP with static reservations on this network ">
+  <div class="field-header">
+    <span class="field-path">networkConfig.dhcp</span>
+    
+    <span class="badge badge-type">
+      boolean
+    </span>
+    <span class="badge badge-def">default: true</span>
+    
+  </div>
+  <p class="field-desc">Whether libvirt manages DHCP with static reservations on this network</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-networkConfig.gateway" data-searchable="networkConfig.gateway gateway string Optional default gateway override ">
+  <div class="field-header">
+    <span class="field-path">networkConfig.gateway</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Optional default gateway override</p>
+  
+  <div class="field-meta">
+    format: ipv4 &nbsp;
+    
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-networkConfig.mode" data-searchable="networkConfig.mode mode string  private nat bridge direct ">
+  <div class="field-header">
+    <span class="field-path">networkConfig.mode</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: private</span>
+    <span class="badge badge-enum">private</span><span class="badge badge-enum">nat</span><span class="badge badge-enum">bridge</span><span class="badge badge-enum">direct</span>
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-networkConfig.subnet" data-searchable="networkConfig.subnet subnet string IPv4 subnet in CIDR notation (e.g. 192.168.56.0/24) ">
+  <div class="field-header">
+    <span class="field-path">networkConfig.subnet</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">IPv4 subnet in CIDR notation (e.g. 192.168.56.0/24)</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-nodeInterface" data-searchable="nodeInterface ">
+      <h3 class="section-title">nodeInterface</h3>
+      
+      
+        
+<div class="field-card" id="field-nodeInterface.ip" data-searchable="nodeInterface.ip ip string Static IP address on this network ">
+  <div class="field-header">
+    <span class="field-path">nodeInterface.ip</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Static IP address on this network</p>
+  
+  <div class="field-meta">
+    format: ipv4 &nbsp;
+    
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeInterface.ip_start" data-searchable="nodeInterface.ip_start ip_start string Starting static IP address for indexed nodes on this network ">
+  <div class="field-header">
+    <span class="field-path">nodeInterface.ip_start</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Starting static IP address for indexed nodes on this network</p>
+  
+  <div class="field-meta">
+    format: ipv4 &nbsp;
+    
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeInterface.network" data-searchable="nodeInterface.network network string Target network name from &#39;networks:&#39; ">
+  <div class="field-header">
+    <span class="field-path">nodeInterface.network</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Target network name from &#39;networks:&#39;</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-nodeProfile" data-searchable="nodeProfile Generic node definition/class defining default sizing, disks, and provisioning for a class of machines">
+      <h3 class="section-title">nodeProfile</h3>
+      <p class="field-desc">Generic node definition/class defining default sizing, disks, and provisioning for a class of machines</p>
+      
+        
+<div class="field-card" id="field-nodeProfile.box" data-searchable="nodeProfile.box box string Vagrant-style box shorthand override for this profile ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.box</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Vagrant-style box shorthand override for this profile</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.cpus" data-searchable="nodeProfile.cpus cpus integer  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.cpus</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    
+    
+  </div>
+  
+  
+  <div class="field-meta">
+    
+    
+    minimum: 1 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.disks" data-searchable="nodeProfile.disks disks array&lt;secondaryDisk&gt;  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.disks</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-secondaryDisk">array&lt;secondaryDisk&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.image" data-searchable="nodeProfile.image image string Base image override for this profile ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.image</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Base image override for this profile</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.memory_mb" data-searchable="nodeProfile.memory_mb memory_mb integer  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.memory_mb</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    
+    
+  </div>
+  
+  
+  <div class="field-meta">
+    
+    
+    minimum: 512 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.provision" data-searchable="nodeProfile.provision provision array&lt;provisionItem&gt;  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.provision</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-provisionItem">array&lt;provisionItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.role" data-searchable="nodeProfile.role role string Ansible role/group tag (e.g. control-plane, worker) ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.role</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Ansible role/group tag (e.g. control-plane, worker)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.root_disk_size" data-searchable="nodeProfile.root_disk_size root_disk_size string  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.root_disk_size</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[0-9]&#43;[GMKTP]?$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.storage_pool" data-searchable="nodeProfile.storage_pool storage_pool string Libvirt storage pool override for this profile ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.storage_pool</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Libvirt storage pool override for this profile</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeProfile.synced_folders" data-searchable="nodeProfile.synced_folders synced_folders array&lt;syncedFolder&gt;  ">
+  <div class="field-header">
+    <span class="field-path">nodeProfile.synced_folders</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-syncedFolder">array&lt;syncedFolder&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-nodeSpec" data-searchable="nodeSpec ">
+      <h3 class="section-title">nodeSpec</h3>
+      
+      
+        
+<div class="field-card" id="field-nodeSpec.box" data-searchable="nodeSpec.box box string Override default box shorthand for this node ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.box</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Override default box shorthand for this node</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.count" data-searchable="nodeSpec.count count integer Number of instances to spawn for templated nodes ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.count</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    <span class="badge badge-def">default: 1</span>
+    
+  </div>
+  <p class="field-desc">Number of instances to spawn for templated nodes</p>
+  
+  <div class="field-meta">
+    
+    
+    minimum: 1 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.cpus" data-searchable="nodeSpec.cpus cpus integer Local override for profile cpus ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.cpus</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Local override for profile cpus</p>
+  
+  <div class="field-meta">
+    
+    
+    minimum: 1 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.disks" data-searchable="nodeSpec.disks disks array&lt;secondaryDisk&gt; Local override or extension of profile disks ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.disks</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-secondaryDisk">array&lt;secondaryDisk&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Local override or extension of profile disks</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.image" data-searchable="nodeSpec.image image string Override default image for this node ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.image</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Override default image for this node</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.interfaces" data-searchable="nodeSpec.interfaces interfaces array&lt;nodeInterface&gt; Ordered network interface attachments for multi-network topologies ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.interfaces</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-nodeInterface">array&lt;nodeInterface&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Ordered network interface attachments for multi-network topologies</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.ip" data-searchable="nodeSpec.ip ip string Static IP address for a single node ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.ip</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Static IP address for a single node</p>
+  
+  <div class="field-meta">
+    format: ipv4 &nbsp;
+    
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.ip_start" data-searchable="nodeSpec.ip_start ip_start string Starting static IP address for indexed nodes ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.ip_start</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Starting static IP address for indexed nodes</p>
+  
+  <div class="field-meta">
+    format: ipv4 &nbsp;
+    
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.memory_mb" data-searchable="nodeSpec.memory_mb memory_mb integer Local override for profile memory_mb ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.memory_mb</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Local override for profile memory_mb</p>
+  
+  <div class="field-meta">
+    
+    
+    minimum: 512 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.name" data-searchable="nodeSpec.name name string Node hostname or name pattern with &#39;${index}&#39; ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.name</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Node hostname or name pattern with &#39;${index}&#39;</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.profile" data-searchable="nodeSpec.profile profile string Reference to a named node profile/class in &#39;profiles:&#39; ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.profile</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Reference to a named node profile/class in &#39;profiles:&#39;</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.provision" data-searchable="nodeSpec.provision provision array&lt;provisionItem&gt; Additional node-specific provisioning actions (executed after profile provisioners) ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.provision</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-provisionItem">array&lt;provisionItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Additional node-specific provisioning actions (executed after profile provisioners)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.role" data-searchable="nodeSpec.role role string Role tag (overrides profile role) ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.role</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Role tag (overrides profile role)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.root_disk_size" data-searchable="nodeSpec.root_disk_size root_disk_size string Local override for profile root_disk_size ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.root_disk_size</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Local override for profile root_disk_size</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[0-9]&#43;[GMKTP]?$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.storage_pool" data-searchable="nodeSpec.storage_pool storage_pool string Libvirt storage pool override for this node ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.storage_pool</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Libvirt storage pool override for this node</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-nodeSpec.synced_folders" data-searchable="nodeSpec.synced_folders synced_folders array&lt;syncedFolder&gt;  ">
+  <div class="field-header">
+    <span class="field-path">nodeSpec.synced_folders</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-syncedFolder">array&lt;syncedFolder&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-provisionItem" data-searchable="provisionItem ">
+      <h3 class="section-title">provisionItem</h3>
+      
+      
+        
+<div class="field-card" id="field-provisionItem.dir" data-searchable="provisionItem.dir dir string Working directory on the host for &#39;local&#39; provisioner (relative to Errantfile.yaml or absolute) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.dir</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Working directory on the host for &#39;local&#39; provisioner (relative to Errantfile.yaml or absolute)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.env" data-searchable="provisionItem.env env map&lt;string, string&gt; Environment variables passed into provision execution ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.env</span>
+    
+    <span class="badge badge-type">
+      map&lt;string, string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Environment variables passed into provision execution</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.extra_vars" data-searchable="provisionItem.extra_vars extra_vars map&lt;string, string&gt; Extra variables passed to ansible-playbook via --extra-vars ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.extra_vars</span>
+    
+    <span class="badge badge-type">
+      map&lt;string, string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Extra variables passed to ansible-playbook via --extra-vars</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.inline" data-searchable="provisionItem.inline inline string Inline shell command/script content ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.inline</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Inline shell command/script content</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.inventory" data-searchable="provisionItem.inventory inventory string Optional host path to custom Ansible inventory (defaults to .errant/inventory.ini) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.inventory</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Optional host path to custom Ansible inventory (defaults to .errant/inventory.ini)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.mode" data-searchable="provisionItem.mode mode string File permissions mode (e.g. &#39;0755&#39;) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.mode</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">File permissions mode (e.g. &#39;0755&#39;)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^0?[0-7]{3,4}$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.playbook" data-searchable="provisionItem.playbook playbook string Host path to Ansible playbook file (for &#39;ansible&#39; provisioner) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.playbook</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Host path to Ansible playbook file (for &#39;ansible&#39; provisioner)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.scope" data-searchable="provisionItem.scope scope string Execution scope for ansible provisioners (&#39;node&#39; runs per-node with --limit; &#39;cluster&#39; runs once across the full inventory) node cluster ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.scope</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: node</span>
+    <span class="badge badge-enum">node</span><span class="badge badge-enum">cluster</span>
+  </div>
+  <p class="field-desc">Execution scope for ansible provisioners (&#39;node&#39; runs per-node with --limit; &#39;cluster&#39; runs once across the full inventory)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.script" data-searchable="provisionItem.script script string Host path to shell script file ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.script</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Host path to shell script file</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.source" data-searchable="provisionItem.source source string Host file source path (for &#39;file&#39; provisioner) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.source</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Host file source path (for &#39;file&#39; provisioner)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.target" data-searchable="provisionItem.target target string Guest destination path (for &#39;file&#39; provisioner) ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.target</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Guest destination path (for &#39;file&#39; provisioner)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.type" data-searchable="provisionItem.type type string  shell file ansible local ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.type</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    <span class="badge badge-enum">shell</span><span class="badge badge-enum">file</span><span class="badge badge-enum">ansible</span><span class="badge badge-enum">local</span>
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-provisionItem.when" data-searchable="provisionItem.when when string Whether to run once on first creation or always on errant up once always ">
+  <div class="field-header">
+    <span class="field-path">provisionItem.when</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: once</span>
+    <span class="badge badge-enum">once</span><span class="badge badge-enum">always</span>
+  </div>
+  <p class="field-desc">Whether to run once on first creation or always on errant up</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-secondaryDisk" data-searchable="secondaryDisk ">
+      <h3 class="section-title">secondaryDisk</h3>
+      
+      
+        
+<div class="field-card" id="field-secondaryDisk.condition" data-searchable="secondaryDisk.condition condition string Optional expression evaluated during node expansion (e.g. &#39;${index} == 1&#39;) ">
+  <div class="field-header">
+    <span class="field-path">secondaryDisk.condition</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Optional expression evaluated during node expansion (e.g. &#39;${index} == 1&#39;)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-secondaryDisk.device" data-searchable="secondaryDisk.device device string Target guest block device (e.g. vdb, vdc) ">
+  <div class="field-header">
+    <span class="field-path">secondaryDisk.device</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Target guest block device (e.g. vdb, vdc)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^vd[b-z]$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-secondaryDisk.format" data-searchable="secondaryDisk.format format string &#34;qcow&#34;, &#34;openstack&#34;, &#34;raw-efi&#34; qcow2 raw ">
+  <div class="field-header">
+    <span class="field-path">secondaryDisk.format</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: qcow2</span>
+    <span class="badge badge-enum">qcow2</span><span class="badge badge-enum">raw</span>
+  </div>
+  <p class="field-desc">&#34;qcow&#34;, &#34;openstack&#34;, &#34;raw-efi&#34;</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-secondaryDisk.pool" data-searchable="secondaryDisk.pool pool string Libvirt storage pool name ">
+  <div class="field-header">
+    <span class="field-path">secondaryDisk.pool</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: default</span>
+    
+  </div>
+  <p class="field-desc">Libvirt storage pool name</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-secondaryDisk.size" data-searchable="secondaryDisk.size size string Disk size (e.g. 20G) ">
+  <div class="field-header">
+    <span class="field-path">secondaryDisk.size</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Disk size (e.g. 20G)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[0-9]&#43;[GMKTP]?$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-sshConfig" data-searchable="sshConfig ">
+      <h3 class="section-title">sshConfig</h3>
+      
+      
+        
+<div class="field-card" id="field-sshConfig.port" data-searchable="sshConfig.port port integer  ">
+  <div class="field-header">
+    <span class="field-path">sshConfig.port</span>
+    
+    <span class="badge badge-type">
+      integer
+    </span>
+    <span class="badge badge-def">default: 22</span>
+    
+  </div>
+  
+  
+  <div class="field-meta">
+    
+    
+    minimum: 1 &nbsp;
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-sshConfig.private_key" data-searchable="sshConfig.private_key private_key string Path to host private key for SSH connections (defaults to matching private key) ">
+  <div class="field-header">
+    <span class="field-path">sshConfig.private_key</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Path to host private key for SSH connections (defaults to matching private key)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-sshConfig.public_key" data-searchable="sshConfig.public_key public_key string Path to host public key to inject into authorized_keys (defaults to ~/.ssh/id_ed25519.pub) ">
+  <div class="field-header">
+    <span class="field-path">sshConfig.public_key</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Path to host public key to inject into authorized_keys (defaults to ~/.ssh/id_ed25519.pub)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-sshConfig.user" data-searchable="sshConfig.user user string Default SSH username configured in guest ">
+  <div class="field-header">
+    <span class="field-path">sshConfig.user</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: errant</span>
+    
+  </div>
+  <p class="field-desc">Default SSH username configured in guest</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-stepItem" data-searchable="stepItem ">
+      <h3 class="section-title">stepItem</h3>
+      
+      
+        
+<div class="field-card" id="field-stepItem.description" data-searchable="stepItem.description description string Human-readable description of what this step does ">
+  <div class="field-header">
+    <span class="field-path">stepItem.description</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Human-readable description of what this step does</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-stepItem.name" data-searchable="stepItem.name name string Unique step identifier (cannot be &#39;0&#39; or &#39;base&#39;) ">
+  <div class="field-header">
+    <span class="field-path">stepItem.name</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Unique step identifier (cannot be &#39;0&#39; or &#39;base&#39;)</p>
+  
+  <div class="field-meta">
+    
+    pattern: <code>^[a-zA-Z0-9_-]&#43;$</code> &nbsp;
+    
+    
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-stepItem.nodes" data-searchable="stepItem.nodes nodes array&lt;string&gt; Optional list of node names to target (defaults to all nodes in active topology) ">
+  <div class="field-header">
+    <span class="field-path">stepItem.nodes</span>
+    
+    <span class="badge badge-type">
+      array&lt;string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Optional list of node names to target (defaults to all nodes in active topology)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-stepItem.provision" data-searchable="stepItem.provision provision array&lt;provisionItem&gt; Provisioning actions executed during this step before taking the snapshot ">
+  <div class="field-header">
+    <span class="field-path">stepItem.provision</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-provisionItem">array&lt;provisionItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Provisioning actions executed during this step before taking the snapshot</p>
+  
+  <div class="field-meta">
+    
+    
+    
+    minItems: 1
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-stepItem.roles" data-searchable="stepItem.roles roles array&lt;string&gt; Optional list of node roles to target ">
+  <div class="field-header">
+    <span class="field-path">stepItem.roles</span>
+    
+    <span class="badge badge-type">
+      array&lt;string&gt;
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Optional list of node roles to target</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-syncedFolder" data-searchable="syncedFolder ">
+      <h3 class="section-title">syncedFolder</h3>
+      
+      
+        
+<div class="field-card" id="field-syncedFolder.readonly" data-searchable="syncedFolder.readonly readonly boolean  ">
+  <div class="field-header">
+    <span class="field-path">syncedFolder.readonly</span>
+    
+    <span class="badge badge-type">
+      boolean
+    </span>
+    <span class="badge badge-def">default: false</span>
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-syncedFolder.source" data-searchable="syncedFolder.source source string Host directory path (relative to Errantfile or absolute) ">
+  <div class="field-header">
+    <span class="field-path">syncedFolder.source</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Host directory path (relative to Errantfile or absolute)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-syncedFolder.target" data-searchable="syncedFolder.target target string Mount point path inside guest ">
+  <div class="field-header">
+    <span class="field-path">syncedFolder.target</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Mount point path inside guest</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-syncedFolder.type" data-searchable="syncedFolder.type type string  virtiofs 9p rsync ">
+  <div class="field-header">
+    <span class="field-path">syncedFolder.type</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    <span class="badge badge-def">default: virtiofs</span>
+    <span class="badge badge-enum">virtiofs</span><span class="badge badge-enum">9p</span><span class="badge badge-enum">rsync</span>
+  </div>
+  
+  
+  
+</div>
+
+      
+    </section>
+    
+    <section class="section-block" id="def-topology" data-searchable="topology ">
+      <h3 class="section-title">topology</h3>
+      
+      
+        
+<div class="field-card" id="field-topology.description" data-searchable="topology.description description string  ">
+  <div class="field-header">
+    <span class="field-path">topology.description</span>
+    
+    <span class="badge badge-type">
+      string
+    </span>
+    
+    
+  </div>
+  
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-topology.networks" data-searchable="topology.networks networks map&lt;string, networkConfig&gt; Topology-specific named networks (merged with root networks) ">
+  <div class="field-header">
+    <span class="field-path">topology.networks</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-networkConfig">map&lt;string, networkConfig&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Topology-specific named networks (merged with root networks)</p>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-topology.nodes" data-searchable="topology.nodes nodes array&lt;nodeSpec&gt;  ">
+  <div class="field-header">
+    <span class="field-path">topology.nodes</span>
+    <span class="badge badge-req">required</span>
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-nodeSpec">array&lt;nodeSpec&gt;</a>
+    </span>
+    
+    
+  </div>
+  
+  
+  <div class="field-meta">
+    
+    
+    
+    minItems: 1
+  </div>
+  
+  
+</div>
+
+      
+        
+<div class="field-card" id="field-topology.steps" data-searchable="topology.steps steps array&lt;stepItem&gt; Topology-specific lifecycle steps (overrides root steps when set) ">
+  <div class="field-header">
+    <span class="field-path">topology.steps</span>
+    
+    <span class="badge badge-type">
+      <a class="ref-link" href="#def-stepItem">array&lt;stepItem&gt;</a>
+    </span>
+    
+    
+  </div>
+  <p class="field-desc">Topology-specific lifecycle steps (overrides root steps when set)</p>
+  
+  
+</div>
+
+      
+    </section>
+    
+  </main>
+
+  <script>
+    const input = document.getElementById('search');
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      document.querySelectorAll('.field-card').forEach(card => {
+        const text = (card.getAttribute('data-searchable') || card.textContent).toLowerCase();
+        card.classList.toggle('hidden', q !== '' && !text.includes(q));
+      });
+      document.querySelectorAll('.section-block').forEach(sec => {
+        if (q === '') {
+          sec.classList.remove('hidden');
+          return;
+        }
+        const secText = (sec.getAttribute('data-searchable') || '').toLowerCase();
+        const hasVisibleChild = sec.querySelector('.field-card:not(.hidden)') !== null;
+        sec.classList.toggle('hidden', !hasVisibleChild && !secText.includes(q));
+      });
+    });
+  </script>
+</body>
+</html>
+
+

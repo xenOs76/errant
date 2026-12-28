@@ -10,3 +10,6 @@ exclude:
     - main\.go$
     # Live Pulumi Automation API & virsh lifecycle wrapper (integration-only)
     - internal/pulumi/runner\.go$
+    # Generated Pulumi libvirt SDK (imported from terraform-provider-libvirt)
+    - ^libvirt/
+    - ^internal/pulumi/sdks/libvirt/

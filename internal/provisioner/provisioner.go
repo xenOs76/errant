@@ -1,3 +1,4 @@
+// Package provisioner executes shell, file, Ansible, and local provisioning steps for VMs and clusters.
 package provisioner
 
 import (
@@ -22,6 +23,23 @@ var (
 	defaultStdout      io.Writer = os.Stdout
 	defaultStderr      io.Writer = os.Stderr
 )
+
+// SetOutput redirects provisioner stdout/stderr and returns a restore function.
+func SetOutput(out, errOut io.Writer) func() {
+	origOut, origErr := defaultStdout, defaultStderr
+	if out != nil {
+		defaultStdout = out
+	}
+
+	if errOut != nil {
+		defaultStderr = errOut
+	}
+
+	return func() {
+		defaultStdout = origOut
+		defaultStderr = origErr
+	}
+}
 
 // WaitForSSH attempts to connect to a node via SSH until successful or context/timeout expires.
 func WaitForSSH(ctx context.Context, sshConfigFile, nodeName string, timeout time.Duration) error {
@@ -55,12 +73,19 @@ func WaitForSSH(ctx context.Context, sshConfigFile, nodeName string, timeout tim
 // MountSyncedFolders ensures all declared synced folders are mounted in the guest.
 func MountSyncedFolders(ctx context.Context, sshConfigFile string, node config.ResolvedNode) error {
 	for _, sf := range node.SyncedFolders {
-		fmt.Println(FormatStep(node.Name, fmt.Sprintf("Mounting synced folder: %s -> %s", sf.Source, sf.Target)))
+		msg := FormatStep(node.Name, fmt.Sprintf("Mounting synced folder: %s -> %s", sf.Source, sf.Target))
+		_, _ = fmt.Fprintln(defaultStdout, msg)
 
 		mountCmd := fmt.Sprintf(
 			"sudo mkdir -p %s && (mountpoint -q %s || sudo mount -t 9p -o trans=virtio,version=9p2000.L %s %s || true)",
 			sf.Target, sf.Target, sf.Target, sf.Target,
 		)
+		if sf.Type == "virtiofs" {
+			mountCmd = fmt.Sprintf(
+				"sudo mkdir -p %s && (mountpoint -q %s || sudo mount -t virtiofs %s %s || true)",
+				sf.Target, sf.Target, sf.Target, sf.Target,
+			)
+		}
 
 		cmd := execSSHCommand(ctx, "ssh", "-F", sshConfigFile, node.Name, mountCmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -93,7 +118,8 @@ func RunFileProvisioner(
 		mode = "0644"
 	}
 
-	fmt.Println(FormatStep(nodeName, fmt.Sprintf("Provisioning file: %s -> %s", prov.Source, prov.Target)))
+	msg := FormatStep(nodeName, fmt.Sprintf("Provisioning file: %s -> %s", prov.Source, prov.Target))
+	_, _ = fmt.Fprintln(defaultStdout, msg)
 
 	targetDir := filepath.Dir(prov.Target)
 	remoteCmd := fmt.Sprintf(
@@ -148,7 +174,7 @@ func RunShellProvisioner(
 		return nil
 	}
 
-	fmt.Println(FormatStep(nodeName, "Running shell provisioner: "+label))
+	_, _ = fmt.Fprintln(defaultStdout, FormatStep(nodeName, "Running shell provisioner: "+label))
 
 	var envPairs []string
 	for k, v := range prov.Env {
@@ -184,14 +210,14 @@ func ProvisionNode(
 	sshConfigFile string,
 	node config.ResolvedNode,
 ) error {
-	fmt.Println(FormatStep(node.Name, "Waiting for SSH availability..."))
+	_, _ = fmt.Fprintln(defaultStdout, FormatStep(node.Name, "Waiting for SSH availability..."))
 
 	if err := WaitForSSH(ctx, sshConfigFile, node.Name, 90*time.Second); err != nil {
 		return err
 	}
 
 	if err := MountSyncedFolders(ctx, sshConfigFile, node); err != nil {
-		fmt.Printf("    * Warning mounting synced folders on %s: %v\n", node.Name, err)
+		_, _ = fmt.Fprintf(defaultStdout, "    * Warning mounting synced folders on %s: %v\n", node.Name, err)
 	}
 
 	for _, gp := range cluster.GlobalProvision {
@@ -241,7 +267,7 @@ func RunAnsibleProvisioner(
 		displayTarget = "cluster"
 	}
 
-	fmt.Println(FormatStep(displayTarget, "Running ansible provisioner: "+prov.Playbook))
+	_, _ = fmt.Fprintln(defaultStdout, FormatStep(displayTarget, "Running ansible provisioner: "+prov.Playbook))
 
 	args := []string{
 		"-i", inventoryPath,
@@ -323,7 +349,7 @@ func RunLocalProvisioner(
 		displayTarget = "local"
 	}
 
-	fmt.Println(FormatStep(displayTarget, "Running local provisioner: "+label))
+	_, _ = fmt.Fprintln(defaultStdout, FormatStep(displayTarget, "Running local provisioner: "+label))
 
 	cmd := execLocalCommand(ctx, "bash", "-s")
 	cmd.Stdin = strings.NewReader(scriptContent)
@@ -476,7 +502,8 @@ func ProvisionStep(
 ) error {
 	targets := StepTargetNodes(cluster, step)
 	for _, node := range targets {
-		fmt.Println(FormatStep(node.Name, fmt.Sprintf("Waiting for SSH for step %d (%s)...", step.Index, step.Name)))
+		msg := FormatStep(node.Name, fmt.Sprintf("Waiting for SSH for step %d (%s)...", step.Index, step.Name))
+		_, _ = fmt.Fprintln(defaultStdout, msg)
 
 		if err := WaitForSSH(ctx, sshConfigFile, node.Name, 90*time.Second); err != nil {
 			return err

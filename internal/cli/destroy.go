@@ -25,52 +25,7 @@ func newDestroyCmd() *cobra.Command {
 		Use:   "destroy",
 		Short: "Destroy all virtual machines and infrastructure for the topology",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := context.Background()
-
-			cluster, cfgPath, err := loadResolvedCluster()
-			if err != nil {
-				return err
-			}
-
-			projectDir := filepath.Dir(cfgPath)
-			runner := runnerFactory(projectDir, cluster.Project)
-
-			printDestructionPlan(ctx, cmd.OutOrStdout(), cluster, runner)
-
-			if !forceDestroy && !autoYes {
-				confirmed, err := confirmDestruction(cmd.InOrStdin(), cmd.OutOrStdout(), cluster)
-				if err != nil {
-					return err
-				}
-
-				if !confirmed {
-					cancelledMsg := lipgloss.NewStyle().
-						Foreground(colorAmber).
-						Render("Destruction cancelled. No resources were modified.")
-					fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", cancelledMsg))
-
-					return nil
-				}
-			}
-
-			destroyingMsg := fmt.Sprintf("Destroying topology infrastructure: %s...", cluster.Topology)
-			fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", destroyingMsg))
-
-			if err := cleanupClusterSnapshots(ctx, projectDir, cluster); err != nil {
-				return err
-			}
-
-			if err := runner.Destroy(ctx, cluster); err != nil {
-				return err
-			}
-
-			successMsg := lipgloss.NewStyle().
-				Foreground(colorGreen).
-				Bold(true).
-				Render("Topology successfully destroyed.")
-			fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", successMsg))
-
-			return nil
+			return executeDestroy(cmd, destroyOptions{skipConfirm: forceDestroy || autoYes})
 		},
 	}
 
@@ -78,6 +33,71 @@ func newDestroyCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "Automatic yes to confirmation prompt")
 
 	return cmd
+}
+
+type destroyOptions struct {
+	skipConfirm bool
+}
+
+func executeDestroy(cmd *cobra.Command, opts destroyOptions) error {
+	ctx := context.Background()
+
+	cluster, cfgPath, err := loadResolvedCluster()
+	if err != nil {
+		return err
+	}
+
+	projectDir := filepath.Dir(cfgPath)
+	runner := runnerFactory(projectDir, cluster.Project)
+
+	printDestructionPlan(ctx, cmd.OutOrStdout(), cluster, runner)
+
+	if !opts.skipConfirm {
+		confirmed, err := confirmDestruction(cmd.InOrStdin(), cmd.OutOrStdout(), cluster)
+		if err != nil {
+			return err
+		}
+
+		if !confirmed {
+			cancelledMsg := lipgloss.NewStyle().
+				Foreground(colorAmber).
+				Render("Destruction cancelled. No resources were modified.")
+			fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", cancelledMsg))
+
+			return nil
+		}
+	}
+
+	destroyingMsg := fmt.Sprintf("Destroying topology infrastructure: %s...", cluster.Topology)
+	fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", destroyingMsg))
+
+	if err := cleanupClusterSnapshots(ctx, projectDir, cluster); err != nil {
+		return err
+	}
+
+	if err := runner.Destroy(ctx, cluster); err != nil {
+		return err
+	}
+
+	if err := clearActiveTopologyIfMatching(projectDir, cluster.Topology); err != nil {
+		return err
+	}
+
+	successMsg := lipgloss.NewStyle().
+		Foreground(colorGreen).
+		Bold(true).
+		Render("Topology successfully destroyed.")
+	fmt.Fprintln(cmd.OutOrStdout(), formatStep("Errant", successMsg))
+
+	return nil
+}
+
+func clearActiveTopologyIfMatching(projectDir, topo string) error {
+	if active := readActiveTopology(projectDir); active == "" || active == topo {
+		return clearActiveTopology(projectDir)
+	}
+
+	return nil
 }
 
 func cleanupClusterSnapshots(ctx context.Context, projectDir string, cluster *config.ResolvedCluster) error {

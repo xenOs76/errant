@@ -1,13 +1,15 @@
+// Package pulumi defines and runs the Pulumi Libvirt/KVM infrastructure program for Errant topologies.
 package pulumi
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/pulumi/pulumi-libvirt/sdk/go/libvirt"
+	"github.com/pulumi/pulumi-terraform-provider/sdks/go/libvirt/libvirt"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 	"github.com/xenos76/errant/internal/cache"
 	"github.com/xenos76/errant/internal/config"
@@ -19,9 +21,9 @@ var ResolveImageFunc = cache.ResolveClusterImage
 // NewClusterProgram creates an inline Pulumi program from a resolved cluster topology.
 func NewClusterProgram(cluster *config.ResolvedCluster) pulumi.RunFunc {
 	return func(ctx *pulumi.Context) error {
-		network, err := createNetwork(ctx, cluster)
+		networks, err := createNetworks(ctx, cluster)
 		if err != nil {
-			return fmt.Errorf("creating network: %w", err)
+			return fmt.Errorf("creating networks: %w", err)
 		}
 
 		baseImageVolumes, err := createBaseImageVolumes(ctx, cluster)
@@ -30,7 +32,7 @@ func NewClusterProgram(cluster *config.ResolvedCluster) pulumi.RunFunc {
 		}
 
 		for idx, node := range cluster.Nodes {
-			if err := createNodeResources(ctx, cluster, node, idx, network, baseImageVolumes); err != nil {
+			if err := createNodeResources(ctx, cluster, node, idx, networks, baseImageVolumes); err != nil {
 				return fmt.Errorf("creating node %s resources: %w", node.Name, err)
 			}
 		}
@@ -39,31 +41,141 @@ func NewClusterProgram(cluster *config.ResolvedCluster) pulumi.RunFunc {
 	}
 }
 
-func createNetwork(ctx *pulumi.Context, cluster *config.ResolvedCluster) (*libvirt.Network, error) {
-	netName := cluster.Project + "-net"
-	netArgs := &libvirt.NetworkArgs{
-		Name:      pulumi.String(netName),
-		Mode:      pulumi.String("nat"),
-		Addresses: pulumi.StringArray{pulumi.String(cluster.Network.Subnet)},
-		Autostart: pulumi.Bool(true),
+func clusterNetworks(cluster *config.ResolvedCluster) []config.ResolvedNetwork {
+	if len(cluster.Networks) > 0 {
+		return cluster.Networks
 	}
 
-	if cluster.Network.Bridge != "" {
-		netArgs.Bridge = pulumi.String(cluster.Network.Bridge)
+	netCfg := cluster.Network
+	if netCfg.Name == "" {
+		netCfg.Name = "main"
 	}
 
-	if cluster.Network.DHCP {
-		netArgs.Dhcp = &libvirt.NetworkDhcpArgs{
-			Enabled: pulumi.Bool(true),
+	return []config.ResolvedNetwork{netCfg}
+}
+
+func createNetworks(ctx *pulumi.Context, cluster *config.ResolvedCluster) (map[string]*libvirt.Network, error) {
+	nets := clusterNetworks(cluster)
+	result := make(map[string]*libvirt.Network, len(nets))
+
+	for _, netCfg := range nets {
+		resKey := "cluster_net"
+		netName := cluster.Project + "-net"
+
+		if len(nets) > 1 {
+			resKey = "cluster_net_" + sanitizeResourceName(netCfg.Name)
+			netName = fmt.Sprintf("%s-%s", cluster.Project, netCfg.Name)
+		}
+
+		netArgs := &libvirt.NetworkArgs{
+			Name:      pulumi.String(netName),
+			Autostart: pulumi.Bool(true),
+			Forward: &libvirt.NetworkForwardArgs{
+				Mode: pulumi.String("nat"),
+			},
+		}
+
+		if netCfg.Bridge != "" {
+			netArgs.Bridge = &libvirt.NetworkBridgeArgs{
+				Name: pulumi.String(netCfg.Bridge),
+			}
+		}
+
+		if ipCfg := buildNetworkIPConfig(netCfg, cluster.Nodes); ipCfg != nil {
+			netArgs.Ips = libvirt.NetworkIpArray{ipCfg}
+		}
+
+		network, err := libvirt.NewNetwork(ctx, resKey, netArgs)
+		if err != nil {
+			return nil, fmt.Errorf("declaring libvirt network %s: %w", netName, err)
+		}
+
+		result[netCfg.Name] = network
+	}
+
+	return result, nil
+}
+
+func buildNetworkIPConfig(netCfg config.ResolvedNetwork, nodes []config.ResolvedNode) *libvirt.NetworkIpArgs {
+	if netCfg.Subnet == "" {
+		return nil
+	}
+
+	gwIP, prefixLen, err := resolveGatewayAndPrefix(netCfg.Subnet, netCfg.Gateway)
+	if err != nil {
+		return nil
+	}
+
+	ipCfg := &libvirt.NetworkIpArgs{
+		Address: pulumi.String(gwIP),
+		Prefix:  pulumi.Float64(float64(prefixLen)),
+	}
+
+	if netCfg.DHCP {
+		hosts := buildDHCPHosts(netCfg.Name, nodes)
+		ipCfg.Dhcp = &libvirt.NetworkIpDhcpArgs{
+			Hosts: hosts,
 		}
 	}
 
-	network, err := libvirt.NewNetwork(ctx, "cluster_net", netArgs)
-	if err != nil {
-		return nil, fmt.Errorf("declaring libvirt network %s: %w", netName, err)
+	return ipCfg
+}
+
+func buildDHCPHosts(networkName string, nodes []config.ResolvedNode) libvirt.NetworkIpDhcpHostArray {
+	var hosts libvirt.NetworkIpDhcpHostArray
+
+	for nodeIdx, node := range nodes {
+		if len(node.Interfaces) == 0 {
+			if node.IP == "" {
+				continue
+			}
+
+			hosts = append(hosts, &libvirt.NetworkIpDhcpHostArgs{
+				Mac:  pulumi.String(generateInterfaceMAC(nodeIdx+1, 0)),
+				Ip:   pulumi.String(node.IP),
+				Name: pulumi.String(node.Name),
+			})
+
+			continue
+		}
+
+		for ifaceIdx, iface := range node.Interfaces {
+			if iface.Network != networkName || iface.IP == "" {
+				continue
+			}
+
+			hosts = append(hosts, &libvirt.NetworkIpDhcpHostArgs{
+				Mac:  pulumi.String(generateInterfaceMAC(nodeIdx+1, ifaceIdx)),
+				Ip:   pulumi.String(iface.IP),
+				Name: pulumi.String(node.Name),
+			})
+		}
 	}
 
-	return network, nil
+	return hosts
+}
+
+func resolveGatewayAndPrefix(subnet, gateway string) (string, int, error) {
+	_, ipNet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return "", 0, err
+	}
+
+	ones, _ := ipNet.Mask.Size()
+	if gateway != "" {
+		return gateway, ones, nil
+	}
+
+	gw := make(net.IP, len(ipNet.IP))
+	copy(gw, ipNet.IP)
+
+	if ipv4 := gw.To4(); ipv4 != nil {
+		ipv4[3]++
+
+		return ipv4.String(), ones, nil
+	}
+
+	return gw.String(), ones, nil
 }
 
 func nodePool(node config.ResolvedNode) string {
@@ -102,10 +214,18 @@ func createBaseImageVolumes(
 		}
 
 		volArgs := &libvirt.VolumeArgs{
-			Name:   pulumi.String(fmt.Sprintf("%s-%s.qcow2", cluster.Project, key)),
-			Source: pulumi.String(localSource),
-			Format: pulumi.String("qcow2"),
-			Pool:   pulumi.String(pool),
+			Name: pulumi.String(fmt.Sprintf("%s-%s.qcow2", cluster.Project, key)),
+			Pool: pulumi.String(pool),
+			Target: &libvirt.VolumeTargetArgs{
+				Format: &libvirt.VolumeTargetFormatArgs{
+					Type: pulumi.String("qcow2"),
+				},
+			},
+			Create: &libvirt.VolumeCreateArgs{
+				Content: &libvirt.VolumeCreateContentArgs{
+					Url: pulumi.String(localSource),
+				},
+			},
 		}
 
 		vol, err := libvirt.NewVolume(ctx, key, volArgs)
@@ -124,7 +244,7 @@ func createNodeResources(
 	cluster *config.ResolvedCluster,
 	node config.ResolvedNode,
 	nodeIdx int,
-	network *libvirt.Network,
+	networks map[string]*libvirt.Network,
 	baseImageVolumes map[string]*libvirt.Volume,
 ) error {
 	safeName := sanitizeResourceName(node.Name)
@@ -139,18 +259,17 @@ func createNodeResources(
 		return err
 	}
 
-	ciDisk, err := createCloudInitDisk(ctx, cluster, node, safeName)
+	ciVol, err := createCloudInitDisk(ctx, cluster, node, nodeIdx, safeName)
 	if err != nil {
 		return err
 	}
 
-	mac := generateMAC(nodeIdx + 1)
 	res := domainResourceSet{
 		safeName: safeName,
-		mac:      mac,
-		network:  network,
+		nodeIdx:  nodeIdx,
+		networks: networks,
 		rootVol:  rootVol,
-		ciDisk:   ciDisk,
+		ciVol:    ciVol,
 		secDisks: secDisks,
 	}
 
@@ -180,15 +299,24 @@ func createRootVolume(
 	}
 
 	rootArgs := &libvirt.VolumeArgs{
-		Name:         pulumi.String(fmt.Sprintf("%s-%s-root.qcow2", cluster.Project, node.Name)),
-		BaseVolumeId: baseVol.ID(),
-		Format:       pulumi.String("qcow2"),
-		Pool:         pulumi.String(pool),
+		Name: pulumi.String(fmt.Sprintf("%s-%s-root.qcow2", cluster.Project, node.Name)),
+		Pool: pulumi.String(pool),
+		Target: &libvirt.VolumeTargetArgs{
+			Format: &libvirt.VolumeTargetFormatArgs{
+				Type: pulumi.String("qcow2"),
+			},
+		},
+		BackingStore: &libvirt.VolumeBackingStoreArgs{
+			Path: baseVol.Path,
+			Format: &libvirt.VolumeBackingStoreFormatArgs{
+				Type: pulumi.String("qcow2"),
+			},
+		},
 	}
 
 	if node.RootDiskSize != "" {
 		if sizeBytes, err := parseSizeToBytes(node.RootDiskSize); err == nil && sizeBytes > 0 {
-			rootArgs.Size = pulumi.Int(int(sizeBytes))
+			rootArgs.Capacity = pulumi.Float64(float64(sizeBytes))
 		}
 	}
 
@@ -211,13 +339,17 @@ func createSecondaryVolumes(
 	for dIdx, d := range node.Disks {
 		dKey := fmt.Sprintf("disk_%s_%s_%d", safeName, d.Device, dIdx)
 		dArgs := &libvirt.VolumeArgs{
-			Name:   pulumi.String(fmt.Sprintf("%s-%s-%s.qcow2", cluster.Project, node.Name, d.Device)),
-			Format: pulumi.String(d.Format),
-			Pool:   pulumi.String(d.Pool),
+			Name: pulumi.String(fmt.Sprintf("%s-%s-%s.qcow2", cluster.Project, node.Name, d.Device)),
+			Pool: pulumi.String(d.Pool),
+			Target: &libvirt.VolumeTargetArgs{
+				Format: &libvirt.VolumeTargetFormatArgs{
+					Type: pulumi.String(d.Format),
+				},
+			},
 		}
 
 		if sizeBytes, err := parseSizeToBytes(d.Size); err == nil && sizeBytes > 0 {
-			dArgs.Size = pulumi.Int(int(sizeBytes))
+			dArgs.Capacity = pulumi.Float64(float64(sizeBytes))
 		}
 
 		vol, err := libvirt.NewVolume(ctx, dKey, dArgs)
@@ -235,32 +367,57 @@ func createCloudInitDisk(
 	ctx *pulumi.Context,
 	cluster *config.ResolvedCluster,
 	node config.ResolvedNode,
+	nodeIdx int,
 	safeName string,
-) (*libvirt.CloudInitDisk, error) {
+) (*libvirt.Volume, error) {
 	userData := renderCloudInitUserData(node)
 	metaData := fmt.Sprintf("instance-id: %s\nlocal-hostname: %s\n", node.Name, node.Name)
+	isoName := fmt.Sprintf("%s-%s-ci.iso", cluster.Project, node.Name)
 
-	ciArgs := &libvirt.CloudInitDiskArgs{
-		Name:     pulumi.String(fmt.Sprintf("%s-%s-ci.iso", cluster.Project, node.Name)),
+	ciArgs := &libvirt.CloudinitDiskArgs{
+		Name:     pulumi.String(isoName),
 		UserData: pulumi.String(userData),
 		MetaData: pulumi.String(metaData),
-		Pool:     pulumi.String(nodePool(node)),
 	}
 
-	ci, err := libvirt.NewCloudInitDisk(ctx, "ci_"+safeName, ciArgs)
+	if netCfg := renderCloudInitNetworkConfig(node, nodeIdx); netCfg != "" {
+		ciArgs.NetworkConfig = pulumi.String(netCfg)
+	}
+
+	ci, err := libvirt.NewCloudinitDisk(ctx, "ci_"+safeName, ciArgs)
 	if err != nil {
 		return nil, fmt.Errorf("declaring cloudinit disk for node %s: %w", node.Name, err)
 	}
 
-	return ci, nil
+	volArgs := &libvirt.VolumeArgs{
+		Name: pulumi.String(isoName),
+		Pool: pulumi.String(nodePool(node)),
+		Target: &libvirt.VolumeTargetArgs{
+			Format: &libvirt.VolumeTargetFormatArgs{
+				Type: pulumi.String("raw"),
+			},
+		},
+		Create: &libvirt.VolumeCreateArgs{
+			Content: &libvirt.VolumeCreateContentArgs{
+				Url: ci.Path,
+			},
+		},
+	}
+
+	vol, err := libvirt.NewVolume(ctx, "ci_vol_"+safeName, volArgs)
+	if err != nil {
+		return nil, fmt.Errorf("uploading cloudinit volume for node %s: %w", node.Name, err)
+	}
+
+	return vol, nil
 }
 
 type domainResourceSet struct {
 	safeName string
-	mac      string
-	network  *libvirt.Network
+	nodeIdx  int
+	networks map[string]*libvirt.Network
 	rootVol  *libvirt.Volume
-	ciDisk   *libvirt.CloudInitDisk
+	ciVol    *libvirt.Volume
 	secDisks []*libvirt.Volume
 }
 
@@ -270,51 +427,37 @@ func createDomain(
 	node config.ResolvedNode,
 	res domainResourceSet,
 ) error {
-	diskList := libvirt.DomainDiskArray{
-		&libvirt.DomainDiskArgs{VolumeId: res.rootVol.ID()},
-	}
-
-	for _, sec := range res.secDisks {
-		diskList = append(diskList, &libvirt.DomainDiskArgs{VolumeId: sec.ID()})
-	}
-
-	netIf := &libvirt.DomainNetworkInterfaceArgs{
-		NetworkId:    res.network.ID(),
-		Mac:          pulumi.String(res.mac),
-		WaitForLease: pulumi.Bool(true),
-	}
-
-	if node.IP != "" {
-		netIf.Addresses = pulumi.StringArray{pulumi.String(node.IP)}
-	}
+	devices, hasVirtioFS := buildDomainDevices(cluster, node, res)
 
 	domArgs := &libvirt.DomainArgs{
-		Name:   pulumi.String(fmt.Sprintf("%s-%s", cluster.Project, node.Name)),
-		Memory: pulumi.Int(node.MemoryMB),
-		Vcpu:   pulumi.Int(node.CPUs),
+		Name:       pulumi.String(fmt.Sprintf("%s-%s", cluster.Project, node.Name)),
+		Type:       pulumi.String("kvm"),
+		Memory:     pulumi.Float64(float64(node.MemoryMB)),
+		MemoryUnit: pulumi.String("MiB"),
+		Vcpu:       pulumi.Float64(float64(node.CPUs)),
 		Cpu: &libvirt.DomainCpuArgs{
 			Mode: pulumi.String("host-passthrough"),
 		},
-		Running:           pulumi.Bool(true),
-		Cloudinit:         res.ciDisk.ID(),
-		Disks:             diskList,
-		NetworkInterfaces: libvirt.DomainNetworkInterfaceArray{netIf},
-		Consoles: libvirt.DomainConsoleArray{
-			&libvirt.DomainConsoleArgs{
-				Type:       pulumi.String("pty"),
-				TargetPort: pulumi.String("0"),
-				TargetType: pulumi.String("serial"),
-			},
+		Os: &libvirt.DomainOsArgs{
+			Type: pulumi.String("hvm"),
 		},
-		Graphics: &libvirt.DomainGraphicsArgs{
-			Type:     pulumi.String("spice"),
-			Autoport: pulumi.Bool(true),
+		Features: &libvirt.DomainFeaturesArgs{
+			Acpi: pulumi.Bool(true),
+			Apic: &libvirt.DomainFeaturesApicArgs{},
 		},
+		Running: pulumi.Bool(true),
+		Devices: devices,
 	}
 
-	filesystems := buildFilesystems(cluster, node)
-	if len(filesystems) > 0 {
-		domArgs.Filesystems = filesystems
+	if hasVirtioFS {
+		domArgs.MemoryBacking = &libvirt.DomainMemoryBackingArgs{
+			MemorySource: &libvirt.DomainMemoryBackingMemorySourceArgs{
+				Type: pulumi.String("memfd"),
+			},
+			MemoryAccess: &libvirt.DomainMemoryBackingMemoryAccessArgs{
+				Mode: pulumi.String("shared"),
+			},
+		}
 	}
 
 	domain, err := libvirt.NewDomain(ctx, "vm_"+res.safeName, domArgs)
@@ -327,8 +470,197 @@ func createDomain(
 	return nil
 }
 
-func buildFilesystems(cluster *config.ResolvedCluster, node config.ResolvedNode) libvirt.DomainFilesystemArray {
-	var fsList libvirt.DomainFilesystemArray
+func buildDomainDevices(
+	cluster *config.ResolvedCluster,
+	node config.ResolvedNode,
+	res domainResourceSet,
+) (*libvirt.DomainDevicesArgs, bool) {
+	diskList := buildDomainDisks(node, res)
+	netIfs := buildDomainInterfaces(cluster, node, res)
+	filesystems, hasVirtioFS := buildFilesystems(cluster, node)
+
+	devices := &libvirt.DomainDevicesArgs{
+		Disks:      diskList,
+		Interfaces: netIfs,
+		Channels: libvirt.DomainDevicesChannelArray{
+			&libvirt.DomainDevicesChannelArgs{
+				Source: &libvirt.DomainDevicesChannelSourceArgs{
+					Unix: &libvirt.DomainDevicesChannelSourceUnixArgs{
+						Mode: pulumi.String("bind"),
+					},
+				},
+				Target: &libvirt.DomainDevicesChannelTargetArgs{
+					VirtIo: &libvirt.DomainDevicesChannelTargetVirtIoArgs{
+						Name: pulumi.String("org.qemu.guest_agent.0"),
+					},
+				},
+			},
+		},
+		Consoles: libvirt.DomainDevicesConsoleArray{
+			&libvirt.DomainDevicesConsoleArgs{
+				Target: &libvirt.DomainDevicesConsoleTargetArgs{
+					Port: pulumi.Float64(0),
+					Type: pulumi.String("serial"),
+				},
+			},
+		},
+		Graphics: libvirt.DomainDevicesGraphicArray{
+			&libvirt.DomainDevicesGraphicArgs{
+				Spice: &libvirt.DomainDevicesGraphicSpiceArgs{
+					AutoPort: pulumi.Bool(true),
+				},
+			},
+		},
+	}
+
+	if len(filesystems) > 0 {
+		devices.Filesystems = filesystems
+	}
+
+	return devices, hasVirtioFS
+}
+
+func buildDomainDisks(node config.ResolvedNode, res domainResourceSet) libvirt.DomainDevicesDiskArray {
+	diskList := libvirt.DomainDevicesDiskArray{
+		&libvirt.DomainDevicesDiskArgs{
+			Device: pulumi.String("disk"),
+			Driver: &libvirt.DomainDevicesDiskDriverArgs{
+				Name: pulumi.String("qemu"),
+				Type: pulumi.String("qcow2"),
+			},
+			Source: &libvirt.DomainDevicesDiskSourceArgs{
+				File: &libvirt.DomainDevicesDiskSourceFileArgs{
+					File: res.rootVol.Path,
+				},
+			},
+			Target: &libvirt.DomainDevicesDiskTargetArgs{
+				Dev: pulumi.String("vda"),
+				Bus: pulumi.String("virtio"),
+			},
+		},
+	}
+
+	for idx, sec := range res.secDisks {
+		devName := fmt.Sprintf("vd%c", 'b'+idx)
+		format := "qcow2"
+
+		if idx < len(node.Disks) {
+			if node.Disks[idx].Device != "" {
+				devName = node.Disks[idx].Device
+			}
+
+			if node.Disks[idx].Format != "" {
+				format = node.Disks[idx].Format
+			}
+		}
+
+		diskList = append(diskList, &libvirt.DomainDevicesDiskArgs{
+			Device: pulumi.String("disk"),
+			Driver: &libvirt.DomainDevicesDiskDriverArgs{
+				Name: pulumi.String("qemu"),
+				Type: pulumi.String(format),
+			},
+			Source: &libvirt.DomainDevicesDiskSourceArgs{
+				File: &libvirt.DomainDevicesDiskSourceFileArgs{
+					File: sec.Path,
+				},
+			},
+			Target: &libvirt.DomainDevicesDiskTargetArgs{
+				Dev: pulumi.String(devName),
+				Bus: pulumi.String("virtio"),
+			},
+		})
+	}
+
+	if res.ciVol != nil {
+		diskList = append(diskList, &libvirt.DomainDevicesDiskArgs{
+			Device: pulumi.String("cdrom"),
+			Driver: &libvirt.DomainDevicesDiskDriverArgs{
+				Name: pulumi.String("qemu"),
+				Type: pulumi.String("raw"),
+			},
+			Source: &libvirt.DomainDevicesDiskSourceArgs{
+				File: &libvirt.DomainDevicesDiskSourceFileArgs{
+					File: res.ciVol.Path,
+				},
+			},
+			Target: &libvirt.DomainDevicesDiskTargetArgs{
+				Dev: pulumi.String("sda"),
+				Bus: pulumi.String("sata"),
+			},
+		})
+	}
+
+	return diskList
+}
+
+func buildDomainInterfaces(
+	cluster *config.ResolvedCluster,
+	node config.ResolvedNode,
+	res domainResourceSet,
+) libvirt.DomainDevicesInterfaceArray {
+	nets := clusterNetworks(cluster)
+	netByName := make(map[string]config.ResolvedNetwork, len(nets))
+
+	for _, n := range nets {
+		netByName[n.Name] = n
+	}
+
+	ifaces := node.Interfaces
+	if len(ifaces) == 0 && len(nets) > 0 {
+		ifaces = []config.ResolvedNodeInterface{{Network: nets[0].Name, IP: node.IP}}
+	}
+
+	var result libvirt.DomainDevicesInterfaceArray
+
+	for ifaceIdx, iface := range ifaces {
+		lvNet, ok := res.networks[iface.Network]
+		if !ok {
+			continue
+		}
+
+		netCfg := netByName[iface.Network]
+		ifArgs := &libvirt.DomainDevicesInterfaceArgs{
+			Mac: &libvirt.DomainDevicesInterfaceMacArgs{
+				Address: pulumi.String(generateInterfaceMAC(res.nodeIdx+1, ifaceIdx)),
+			},
+			Model: &libvirt.DomainDevicesInterfaceModelArgs{
+				Type: pulumi.String("virtio"),
+			},
+			Source: &libvirt.DomainDevicesInterfaceSourceArgs{
+				Network: &libvirt.DomainDevicesInterfaceSourceNetworkArgs{
+					Network: lvNet.Name,
+				},
+			},
+		}
+
+		if ifaceIdx == 0 {
+			waitForIP := &libvirt.DomainDevicesInterfaceWaitForIpArgs{
+				Source:  pulumi.String("lease"),
+				Timeout: pulumi.Float64(300),
+			}
+
+			if netCfg.Subnet != "" {
+				waitForIP.Network = pulumi.String(netCfg.Subnet)
+			}
+
+			ifArgs.WaitForIp = waitForIP
+		}
+
+		result = append(result, ifArgs)
+	}
+
+	return result
+}
+
+func buildFilesystems(
+	cluster *config.ResolvedCluster,
+	node config.ResolvedNode,
+) (libvirt.DomainDevicesFilesystemArray, bool) {
+	var (
+		fsList      libvirt.DomainDevicesFilesystemArray
+		hasVirtioFS bool
+	)
 
 	for _, sf := range node.SyncedFolders {
 		if sf.Type != "" && sf.Type != "virtiofs" && sf.Type != "9p" {
@@ -344,15 +676,30 @@ func buildFilesystems(cluster *config.ResolvedCluster, node config.ResolvedNode)
 			src = abs
 		}
 
-		fsList = append(fsList, &libvirt.DomainFilesystemArgs{
-			Accessmode: pulumi.String("passthrough"),
-			Source:     pulumi.String(src),
-			Target:     pulumi.String(sf.Target),
-			Readonly:   pulumi.Bool(sf.ReadOnly),
+		driverType := "path"
+		if sf.Type == "virtiofs" {
+			driverType = "virtiofs"
+			hasVirtioFS = true
+		}
+
+		fsList = append(fsList, &libvirt.DomainDevicesFilesystemArgs{
+			AccessMode: pulumi.String("passthrough"),
+			Driver: &libvirt.DomainDevicesFilesystemDriverArgs{
+				Type: pulumi.String(driverType),
+			},
+			Source: &libvirt.DomainDevicesFilesystemSourceArgs{
+				Mount: &libvirt.DomainDevicesFilesystemSourceMountArgs{
+					Dir: pulumi.String(src),
+				},
+			},
+			Target: &libvirt.DomainDevicesFilesystemTargetArgs{
+				Dir: pulumi.String(sf.Target),
+			},
+			ReadOnly: pulumi.Bool(sf.ReadOnly),
 		})
 	}
 
-	return fsList
+	return fsList, hasVirtioFS
 }
 
 func sanitizeResourceName(name string) string {
@@ -361,8 +708,34 @@ func sanitizeResourceName(name string) string {
 	return strings.ReplaceAll(r, ".", "_")
 }
 
-func generateMAC(id int) string {
-	return fmt.Sprintf("52:54:00:56:%02x:%02x", (id>>8)&0xff, id&0xff)
+func generateInterfaceMAC(nodeID, ifaceIdx int) string {
+	if ifaceIdx == 0 {
+		return fmt.Sprintf("52:54:00:56:%02x:%02x", (nodeID>>8)&0xff, nodeID&0xff)
+	}
+
+	return fmt.Sprintf("52:54:00:%02x:%02x:%02x", 0x57+ifaceIdx, (nodeID>>8)&0xff, nodeID&0xff)
+}
+
+func renderCloudInitNetworkConfig(node config.ResolvedNode, nodeIdx int) string {
+	if len(node.Interfaces) <= 1 {
+		return ""
+	}
+
+	var sb strings.Builder
+	sb.WriteString("version: 2\nethernets:\n")
+
+	for ifaceIdx := range node.Interfaces {
+		mac := generateInterfaceMAC(nodeIdx+1, ifaceIdx)
+		fmt.Fprintf(&sb, "  nic%d:\n", ifaceIdx)
+		fmt.Fprintf(&sb, "    match:\n      macaddress: %q\n", mac)
+		sb.WriteString("    dhcp4: true\n")
+
+		if ifaceIdx > 0 {
+			sb.WriteString("    dhcp4-overrides:\n      use-routes: false\n")
+		}
+	}
+
+	return sb.String()
 }
 
 func parseSizeToBytes(s string) (int64, error) {
@@ -422,6 +795,8 @@ func renderCloudInitUserData(node config.ResolvedNode) string {
 	fmt.Fprintf(&sb, "hostname: %s\n", node.Name)
 	fmt.Fprintf(&sb, "fqdn: %s.local\n", node.Name)
 	_, _ = sb.WriteString("manage_etc_hosts: true\n\n")
+	_, _ = sb.WriteString("packages:\n")
+	_, _ = sb.WriteString("  - qemu-guest-agent\n\n")
 
 	if len(pubKeys) > 0 {
 		_, _ = sb.WriteString("ssh_authorized_keys:\n")
@@ -446,26 +821,49 @@ func renderCloudInitUserData(node config.ResolvedNode) string {
 		}
 	}
 
-	if len(node.SyncedFolders) > 0 {
-		_, _ = sb.WriteString("\nmounts:\n")
+	writeCloudInitMounts(&sb, node.SyncedFolders)
+	writeCloudInitRuncmd(&sb, user, node.SyncedFolders)
 
-		for _, sf := range node.SyncedFolders {
+	return sb.String()
+}
+
+func writeCloudInitMounts(sb *strings.Builder, folders []config.SyncedFolderConfig) {
+	if len(folders) == 0 {
+		return
+	}
+
+	_, _ = sb.WriteString("\nmounts:\n")
+
+	for _, sf := range folders {
+		if sf.Type == "virtiofs" {
 			fmt.Fprintf(
-				&sb,
+				sb,
+				"  - [ %q, %q, \"virtiofs\", \"defaults,nofail\", \"0\", \"0\" ]\n",
+				sf.Target, sf.Target,
+			)
+		} else {
+			fmt.Fprintf(
+				sb,
 				"  - [ %q, %q, \"9p\", \"trans=virtio,version=9p2000.L,_netdev,nofail\", \"0\", \"0\" ]\n",
 				sf.Target, sf.Target,
 			)
 		}
 	}
+}
 
+func writeCloudInitRuncmd(sb *strings.Builder, user string, folders []config.SyncedFolderConfig) {
 	_, _ = sb.WriteString("\nruncmd:\n")
+	_, _ = sb.WriteString("  - systemctl enable --now qemu-guest-agent || true\n")
 	_, _ = sb.WriteString("  - swapoff -a\n")
-	fmt.Fprintf(&sb, "  - chsh -s /bin/bash %s || usermod -s /bin/bash %s\n", user, user)
+	fmt.Fprintf(sb, "  - chsh -s /bin/bash %s || usermod -s /bin/bash %s\n", user, user)
 
-	for _, sf := range node.SyncedFolders {
-		fmt.Fprintf(&sb, "  - mkdir -p %s\n", sf.Target)
-		fmt.Fprintf(&sb, "  - mount -t 9p -o trans=virtio,version=9p2000.L %s %s || true\n", sf.Target, sf.Target)
+	for _, sf := range folders {
+		fmt.Fprintf(sb, "  - mkdir -p %s\n", sf.Target)
+
+		if sf.Type == "virtiofs" {
+			fmt.Fprintf(sb, "  - mount -t virtiofs %s %s || true\n", sf.Target, sf.Target)
+		} else {
+			fmt.Fprintf(sb, "  - mount -t 9p -o trans=virtio,version=9p2000.L %s %s || true\n", sf.Target, sf.Target)
+		}
 	}
-
-	return sb.String()
 }

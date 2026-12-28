@@ -1,3 +1,4 @@
+// Package config loads, resolves, and validates Errantfile.yaml cluster and topology configurations.
 package config
 
 import (

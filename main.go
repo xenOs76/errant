@@ -1,3 +1,4 @@
+// Errant is the CLI entry point for declarative Libvirt/KVM virtual machine lifecycle management.
 package main
 
 import (

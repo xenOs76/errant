@@ -1,3 +1,4 @@
+// Package cache manages local VM base image caching, HTTP downloads, and recipe resolution.
 package cache
 
 import (
@@ -16,8 +17,23 @@ import (
 	"github.com/xenos76/errant/internal/config"
 )
 
-var httpClient = &http.Client{
-	Timeout: 30 * time.Minute,
+var (
+	httpClient = &http.Client{
+		Timeout: 30 * time.Minute,
+	}
+	cacheStdout io.Writer = os.Stdout
+)
+
+// SetOutput redirects image cache download output and returns a restore function.
+func SetOutput(out io.Writer) func() {
+	orig := cacheStdout
+	if out != nil {
+		cacheStdout = out
+	}
+
+	return func() {
+		cacheStdout = orig
+	}
 }
 
 // GetCacheDir returns the configured image cache directory.
@@ -59,7 +75,7 @@ func ResolveClusterImage(
 	cacheDir := GetCacheDir()
 
 	if imgCfg, exists := declaredImages[rawImage]; exists {
-		return builder.BuildImage(ctx, rawImage, imgCfg, cacheDir)
+		return resolveDeclaredImage(ctx, rawImage, imgCfg, cacheDir)
 	}
 
 	if builder.IsNixURI(rawImage) {
@@ -76,6 +92,29 @@ func ResolveClusterImage(
 	}
 
 	return rawImage, nil
+}
+
+func resolveDeclaredImage(
+	ctx context.Context,
+	rawImage string,
+	imgCfg config.ImageBuildConfig,
+	cacheDir string,
+) (string, error) {
+	if !builder.IsGoldenBuilder(imgCfg) {
+		return builder.BuildImage(ctx, rawImage, imgCfg, cacheDir)
+	}
+
+	sourcePath := imgCfg.Source
+	if strings.HasPrefix(sourcePath, "http://") || strings.HasPrefix(sourcePath, "https://") {
+		var err error
+
+		sourcePath, err = resolveRemoteImage(sourcePath, cacheDir)
+		if err != nil {
+			return "", fmt.Errorf("resolving source image for %q: %w", rawImage, err)
+		}
+	}
+
+	return builder.BuildGoldenImage(ctx, rawImage, imgCfg, sourcePath, cacheDir)
 }
 
 func resolveRemoteImage(rawImage, cacheDir string) (string, error) {
@@ -109,8 +148,8 @@ func ResolveImage(rawImage string) (string, error) {
 }
 
 func downloadImage(rawImage, targetPath string) (string, error) {
-	fmt.Printf("==> [Errant] Downloading base image: %s\n", rawImage)
-	fmt.Printf("    Destination: %s\n", targetPath)
+	_, _ = fmt.Fprintf(cacheStdout, "==> [Errant] Downloading base image: %s\n", rawImage)
+	_, _ = fmt.Fprintf(cacheStdout, "    Destination: %s\n", targetPath)
 
 	partPath := targetPath + ".part"
 

@@ -789,6 +789,32 @@ func TestSSHCmdSuccess(t *testing.T) {
 	}
 }
 
+func TestSanitizeSSHTermEnv(t *testing.T) {
+	in := []string{"PATH=/usr/bin", "TERM=xterm-ghostty", "HOME=/home/user"}
+	out := sanitizeSSHTermEnv(in)
+
+	found := false
+
+	for _, e := range out {
+		if e == "TERM=xterm-256color" {
+			found = true
+		}
+
+		if e == "TERM=xterm-ghostty" {
+			t.Fatal("expected TERM=xterm-ghostty to be replaced with TERM=xterm-256color")
+		}
+	}
+
+	if !found {
+		t.Fatalf("expected TERM=xterm-256color in sanitized env, got %v", out)
+	}
+
+	keep := sanitizeSSHTermEnv([]string{"TERM=tmux-256color"})
+	if len(keep) != 1 || keep[0] != "TERM=tmux-256color" {
+		t.Fatalf("expected standard TERM to be preserved, got %v", keep)
+	}
+}
+
 func TestExecuteFunc(t *testing.T) {
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()
@@ -835,6 +861,148 @@ func TestSSHCompletion(t *testing.T) {
 			t.Errorf("expected no completion on invalid config, got: %s", out)
 		}
 	})
+}
+
+func TestTopologyCompletion(t *testing.T) {
+	cfgPath := setupTestConfigFile(t)
+
+	t.Run("FlagCompletion", func(t *testing.T) {
+		out, err := executeCommand("__complete", "--config", cfgPath, "up", "-t", "")
+		if err != nil {
+			t.Fatalf("topology flag completion failed: %v", err)
+		}
+
+		if !strings.Contains(out, "standard") {
+			t.Errorf("expected 'standard' in topology completion output, got: %s", out)
+		}
+	})
+
+	t.Run("FlagCompletionInvalidConfig", func(t *testing.T) {
+		out, err := executeCommand("__complete", "--config", "/nonexistent/config.yaml", "up", "-t", "")
+		if err != nil {
+			t.Fatalf("topology flag completion failed: %v", err)
+		}
+
+		if strings.Contains(out, "standard") {
+			t.Errorf("expected no topology completion on invalid config, got: %s", out)
+		}
+	})
+}
+
+func setupActiveTopologyTestConfig(t *testing.T) (dir, cfgPath string) {
+	t.Helper()
+
+	dir = t.TempDir()
+	cfgPath = filepath.Join(dir, "Errantfile.yaml")
+	yamlData := `version: "1"
+project: topo-test
+defaults:
+  image: ubuntu-24.04
+topologies:
+  standard:
+    description: Standard topology
+    nodes:
+      - name: std-1
+        ip: 192.168.56.10
+  ha:
+    description: HA topology
+    nodes:
+      - name: ha-1
+        ip: 192.168.56.20
+`
+
+	if err := os.WriteFile(cfgPath, []byte(yamlData), 0o600); err != nil {
+		t.Fatalf("writing config: %v", err)
+	}
+
+	return dir, cfgPath
+}
+
+func TestActiveTopologyLifecycleAndPrecedence(t *testing.T) {
+	dir, cfgPath := setupActiveTopologyTestConfig(t)
+
+	origRunner := runnerFactory
+	origWaitSSH := waitForSSHFunc
+	origMount := mountSyncedFoldersFunc
+	origProv := provisionClusterFunc
+
+	defer func() {
+		runnerFactory = origRunner
+		waitForSSHFunc = origWaitSSH
+		mountSyncedFoldersFunc = origMount
+		provisionClusterFunc = origProv
+	}()
+
+	runnerFactory = func(_, _ string) EngineRunner { return &mockEngineRunner{} }
+	waitForSSHFunc = func(_ context.Context, _, _ string, _ time.Duration) error { return nil }
+	mountSyncedFoldersFunc = func(_ context.Context, _ string, _ config.ResolvedNode) error { return nil }
+	provisionClusterFunc = func(_ context.Context, _ *config.ResolvedCluster, _, _ string) error { return nil }
+
+	// 1. up -t ha persists active_topology = ha
+	if _, err := executeCommand("up", "-c", cfgPath, "-t", "ha"); err != nil {
+		t.Fatalf("up -t ha failed: %v", err)
+	}
+
+	if got := readActiveTopology(dir); got != "ha" {
+		t.Fatalf("expected active topology 'ha', got %q", got)
+	}
+
+	// 2. Subsequent command without -t resolves 'ha' from .errant/active_topology
+	assertResolvedTopology(t, cfgPath, "", "ha")
+
+	// 3. ERRANT_TOPOLOGY overrides active_topology, and -t flag overrides ERRANT_TOPOLOGY
+	t.Setenv("ERRANT_TOPOLOGY", "standard")
+	assertResolvedTopology(t, cfgPath, "", "standard")
+	assertResolvedTopology(t, cfgPath, "ha", "ha")
+	t.Setenv("ERRANT_TOPOLOGY", "")
+
+	// 4. errant topology list & use
+	out, err := executeCommand("topology", "-c", cfgPath)
+	if err != nil {
+		t.Fatalf("topology list failed: %v", err)
+	}
+
+	if !strings.Contains(out, "* ha") {
+		t.Errorf("expected '* ha' in topology output, got:\n%s", out)
+	}
+
+	if _, err := executeCommand("topology", "use", "standard", "-c", cfgPath); err != nil {
+		t.Fatalf("topology use standard failed: %v", err)
+	}
+
+	if got := readActiveTopology(dir); got != "standard" {
+		t.Fatalf("expected active topology 'standard' after 'topology use', got %q", got)
+	}
+
+	// 5. destroy -y clears active_topology
+	if _, err := executeCommand("destroy", "-y", "-c", cfgPath); err != nil {
+		t.Fatalf("destroy failed: %v", err)
+	}
+
+	if got := readActiveTopology(dir); got != "" {
+		t.Fatalf("expected active topology cleared after destroy, got %q", got)
+	}
+}
+
+func assertResolvedTopology(t *testing.T, cfgPath, flagTopo, wantTopo string) {
+	t.Helper()
+
+	configFile = cfgPath
+	topologyName = flagTopo
+
+	defer func() {
+		configFile = ""
+		topologyName = ""
+	}()
+
+	cluster, _, err := loadResolvedCluster()
+	if err != nil {
+		t.Fatalf("loadResolvedCluster(flag=%q) failed: %v", flagTopo, err)
+	}
+
+	if cluster.Topology != wantTopo {
+		t.Fatalf("expected topology %q, got %q", wantTopo, cluster.Topology)
+	}
 }
 
 func TestProvisionCmd(t *testing.T) {

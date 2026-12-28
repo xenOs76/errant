@@ -2,28 +2,53 @@
 version: "1"
 project: nixos-deploy-rs
 
+# Global defaults inherited by all nodes unless overridden per profile or node
 defaults:
-  box: nixos/26.05
+  # Reference the custom NixOS image declared in the 'images' section below
+  image: nixos-26.11-qga
   driver: libvirt
+  # Sub-second online external disk-only snapshots with qemu-guest-agent quiesce (no reboot)
+  snapshot_mode: disk-live
   memory_mb: 2048
   cpus: 2
   root_disk_size: 25G
   ssh:
     user: errant
+  # Share the local project directory into the guest via virtiofs
   synced_folders:
     - source: .
       target: /errant
       type: virtiofs
 
+# Declarative base image builds cached locally before creating cluster VMs
+images:
+  nixos-26.11-qga:
+    builder: nixos-generators
+    channel: nixos-26.11
+    format: qcow
+    # Enable qemu-guest-agent from first boot so step 0 snapshots can quiesce immediately
+    inline: |
+      services.qemuGuest.enable = true;
+
+# Private libvirt NAT network with static DHCP reservations
 network:
   mode: private
   subnet: 192.168.61.0/24
   bridge: errbr-61
   dhcp: true
 
+# Named cluster topologies selectable via 'errant up -t <topology>'
 topologies:
   dev:
     description: Standalone NixOS VM simulating remote deployment via deploy-rs
     nodes:
       - name: nixos-sim
         ip: 192.168.61.10
+
+# Ordered lifecycle steps executed after 'errant up' (step 0) and frozen into VM snapshots
+steps:
+  - name: deploy-nixos
+    description: Deploy NixOS flake configuration via deploy-rs
+    provision:
+      - type: local
+        inline: deploy .#nixos-sim

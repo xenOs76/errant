@@ -69,9 +69,9 @@
         },
         "snapshot_mode": {
           "type": "string",
-          "enum": ["disk", "live"],
+          "enum": ["disk", "live", "disk-live"],
           "default": "disk",
-          "description": "Snapshot mode for lifecycle steps: 'disk' (shutdown/offline consistent) or 'live' (online)"
+          "description": "Snapshot mode for lifecycle steps: 'disk' (shutdown/offline consistent), 'live' (online memory+disk), or 'disk-live' (online external disk-only with guest agent quiesce)"
         },
         "shutdown_timeout": {
           "type": "string",
@@ -86,33 +86,14 @@
       }
     },
     "network": {
+      "$ref": "#/$defs/networkConfig",
+      "description": "Private network and bridge configuration"
+    },
+    "networks": {
       "type": "object",
-      "description": "Private network and bridge configuration",
-      "additionalProperties": false,
-      "properties": {
-        "mode": {
-          "type": "string",
-          "enum": ["private", "nat", "bridge", "direct"],
-          "default": "private"
-        },
-        "subnet": {
-          "type": "string",
-          "description": "IPv4 subnet in CIDR notation (e.g. 192.168.56.0/24)"
-        },
-        "bridge": {
-          "type": "string",
-          "description": "Linux bridge interface name (e.g. virbr56)"
-        },
-        "dhcp": {
-          "type": "boolean",
-          "default": true,
-          "description": "Whether libvirt manages DHCP with static reservations on this network"
-        },
-        "gateway": {
-          "type": "string",
-          "format": "ipv4",
-          "description": "Optional default gateway override"
-        }
+      "description": "Named network definitions for multi-network topologies (e.g. main, service)",
+      "additionalProperties": {
+        "$ref": "#/$defs/networkConfig"
       }
     },
     "images": {
@@ -153,6 +134,57 @@
     }
   },
   "$defs": {
+    "networkConfig": {
+      "type": "object",
+      "description": "Private network and bridge configuration",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["private", "nat", "bridge", "direct"],
+          "default": "private"
+        },
+        "subnet": {
+          "type": "string",
+          "description": "IPv4 subnet in CIDR notation (e.g. 192.168.56.0/24)"
+        },
+        "bridge": {
+          "type": "string",
+          "description": "Linux bridge interface name (e.g. virbr56)"
+        },
+        "dhcp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether libvirt manages DHCP with static reservations on this network"
+        },
+        "gateway": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Optional default gateway override"
+        }
+      }
+    },
+    "nodeInterface": {
+      "type": "object",
+      "required": ["network"],
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "type": "string",
+          "description": "Target network name from 'networks:'"
+        },
+        "ip": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Static IP address on this network"
+        },
+        "ip_start": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Starting static IP address for indexed nodes on this network"
+        }
+      }
+    },
     "sshConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -389,6 +421,13 @@
           "format": "ipv4",
           "description": "Starting static IP address for indexed nodes"
         },
+        "interfaces": {
+          "type": "array",
+          "description": "Ordered network interface attachments for multi-network topologies",
+          "items": {
+            "$ref": "#/$defs/nodeInterface"
+          }
+        },
         "image": {
           "type": "string",
           "description": "Override default image for this node"
@@ -445,6 +484,13 @@
       "properties": {
         "description": {
           "type": "string"
+        },
+        "networks": {
+          "type": "object",
+          "description": "Topology-specific named networks (merged with root networks)",
+          "additionalProperties": {
+            "$ref": "#/$defs/networkConfig"
+          }
         },
         "nodes": {
           "type": "array",
@@ -506,7 +552,7 @@
       "properties": {
         "builder": {
           "type": "string",
-          "enum": ["nixos-generators", "nix"],
+          "enum": ["nixos-generators", "nix", "libvirt", "qemu"],
           "default": "nixos-generators",
           "description": "Image builder engine"
         },
@@ -544,7 +590,18 @@
         },
         "source": {
           "type": "string",
-          "description": "Path to base NixOS configuration file"
+          "description": "URL or local path to base cloud image (for libvirt/qemu) or NixOS configuration file"
+        },
+        "playbook": {
+          "type": "string",
+          "description": "Path to Ansible playbook to provision the golden image (for libvirt/qemu builder)"
+        },
+        "extra_vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra variables passed to ansible-playbook via --extra-vars"
         },
         "env": {
           "type": "object",

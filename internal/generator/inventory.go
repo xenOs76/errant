@@ -1,3 +1,4 @@
+// Package generator renders Ansible inventory and SSH config artifacts for managed Errant clusters.
 package generator
 
 import (
