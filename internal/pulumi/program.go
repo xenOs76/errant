@@ -635,7 +635,7 @@ func buildDomainInterfaces(
 			},
 		}
 
-		if ifaceIdx == 0 {
+		if ifaceIdx == 0 && netCfg.DHCP {
 			waitForIP := &libvirt.DomainDevicesInterfaceWaitForIpArgs{
 				Source:  pulumi.String("lease"),
 				Timeout: pulumi.Float64(300),
@@ -732,13 +732,22 @@ func renderCloudInitNetworkConfig(
 	node config.ResolvedNode,
 	nodeIdx int,
 ) string {
-	if len(node.Interfaces) <= 1 {
+	if len(node.Interfaces) == 0 {
 		return ""
 	}
 
 	netMap := make(map[string]config.ResolvedNetwork, len(nets))
 	for _, n := range nets {
 		netMap[n.Name] = n
+	}
+
+	if len(node.Interfaces) == 1 {
+		iface := node.Interfaces[0]
+
+		nCfg, hasNet := netMap[iface.Network]
+		if !hasNet || nCfg.DHCP || iface.IP == "" {
+			return ""
+		}
 	}
 
 	var sb strings.Builder
@@ -751,14 +760,11 @@ func renderCloudInitNetworkConfig(
 
 		nCfg, hasNet := netMap[iface.Network]
 		if hasNet && !nCfg.DHCP && iface.IP != "" {
-			prefix := "24"
+			writeStaticNetplan(&sb, nCfg, iface.IP)
 
-			if _, ipNet, err := net.ParseCIDR(nCfg.Subnet); err == nil {
-				ones, _ := ipNet.Mask.Size()
-				prefix = strconv.Itoa(ones)
+			if ifaceIdx == 0 {
+				writeStaticDefaultRoute(&sb, nCfg)
 			}
-
-			fmt.Fprintf(&sb, "    addresses:\n      - %s/%s\n", iface.IP, prefix)
 
 			continue
 		}
@@ -771,6 +777,46 @@ func renderCloudInitNetworkConfig(
 	}
 
 	return sb.String()
+}
+
+func writeStaticNetplan(sb *strings.Builder, nCfg config.ResolvedNetwork, ip string) {
+	prefix := "24"
+
+	if _, ipNet, err := net.ParseCIDR(nCfg.Subnet); err == nil {
+		ones, _ := ipNet.Mask.Size()
+		prefix = strconv.Itoa(ones)
+	}
+
+	fmt.Fprintf(sb, "    addresses:\n      - %s/%s\n", ip, prefix)
+}
+
+func writeStaticDefaultRoute(sb *strings.Builder, nCfg config.ResolvedNetwork) {
+	gw := defaultGatewayForNetwork(nCfg)
+	if gw != "" {
+		fmt.Fprintf(sb, "    routes:\n      - to: default\n        via: %s\n", gw)
+	}
+}
+
+func defaultGatewayForNetwork(nCfg config.ResolvedNetwork) string {
+	if nCfg.Gateway != "" {
+		return nCfg.Gateway
+	}
+
+	_, ipNet, err := net.ParseCIDR(nCfg.Subnet)
+	if err != nil {
+		return ""
+	}
+
+	ip4 := ipNet.IP.To4()
+	if ip4 == nil {
+		return ""
+	}
+
+	gw := make(net.IP, len(ip4))
+	copy(gw, ip4)
+	gw[3]++
+
+	return gw.String()
 }
 
 func parseSizeToBytes(s string) (int64, error) {

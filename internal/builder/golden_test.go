@@ -75,11 +75,20 @@ func TestRenderGoldenUserData(t *testing.T) {
 	}
 
 	udSSH := renderGoldenUserData(
-		config.ImageBuildConfig{Builder: "libvirt", Playbook: "site.yml"},
+		config.ImageBuildConfig{
+			Builder:  "libvirt",
+			Playbook: "site.yml",
+			Inline:   "echo ok",
+			Env:      map[string]string{"MULTI": "line1\nline2"},
+		},
 		"ssh-ed25519 AAAA test",
 	)
 	if !strings.Contains(udSSH, "ssh-ed25519 AAAA test") || strings.Contains(udSSH, "poweroff -f") {
 		t.Errorf("unexpected Ansible-mode user-data:\n%s", udSSH)
+	}
+
+	if !strings.Contains(udSSH, "      line2'\n") {
+		t.Errorf("expected indented multiline env line in user-data:\n%s", udSSH)
 	}
 }
 

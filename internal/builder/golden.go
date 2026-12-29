@@ -297,12 +297,9 @@ func renderGoldenUserData(cfg config.ImageBuildConfig, sshPubKey string) string 
 	}
 
 	if cfg.Inline != "" {
-		sb.WriteString("\nwrite_files:\n")
-		sb.WriteString("  - path: /tmp/errant-golden-build.sh\n")
-		sb.WriteString("    permissions: '0755'\n")
-		sb.WriteString("    content: |\n")
-		sb.WriteString("      #!/usr/bin/env bash\n")
-		sb.WriteString("      set -euo pipefail\n")
+		var scriptBuf strings.Builder
+		scriptBuf.WriteString("#!/usr/bin/env bash\n")
+		scriptBuf.WriteString("set -euo pipefail\n")
 
 		if len(cfg.Env) > 0 {
 			keys := make([]string, 0, len(cfg.Env))
@@ -313,11 +310,18 @@ func renderGoldenUserData(cfg config.ImageBuildConfig, sshPubKey string) string 
 			slices.Sort(keys)
 
 			for _, k := range keys {
-				fmt.Fprintf(&sb, "      export %s=%s\n", k, shellQuote(cfg.Env[k]))
+				fmt.Fprintf(&scriptBuf, "export %s=%s\n", k, shellQuote(cfg.Env[k]))
 			}
 		}
 
-		for line := range strings.SplitSeq(cfg.Inline, "\n") {
+		scriptBuf.WriteString(cfg.Inline)
+
+		sb.WriteString("\nwrite_files:\n")
+		sb.WriteString("  - path: /tmp/errant-golden-build.sh\n")
+		sb.WriteString("    permissions: '0755'\n")
+		sb.WriteString("    content: |\n")
+
+		for line := range strings.SplitSeq(strings.TrimSuffix(scriptBuf.String(), "\n"), "\n") {
 			fmt.Fprintf(&sb, "      %s\n", line)
 		}
 	}
@@ -352,9 +356,9 @@ func writeGoldenRuncmd(sb *strings.Builder, cfg config.ImageBuildConfig, sshPubK
 		"truncate -s 0 /etc/machine-id",
 		"sync",
 		fmt.Sprintf("(echo %s > /dev/ttyS0 || echo %s)", goldenOKMarker, goldenOKMarker),
-		"(systemctl poweroff || poweroff -f)",
 	)
 	fmt.Fprintf(sb, "  - %s\n", strings.Join(cmds, " && "))
+	sb.WriteString("  - systemctl poweroff || poweroff -f\n")
 }
 
 func buildGoldenWithAnsible(
@@ -506,21 +510,52 @@ func waitForGoldenSSH(
 		default:
 		}
 
-		err := runGoldenSSH(deadlineCtx, port, privPath, "cloud-init status --wait >/dev/null 2>&1")
+		err := checkGoldenSSHAttempt(ctx, deadlineCtx, port, privPath, serialBuf)
 		if err == nil {
 			return nil
 		}
 
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
-			return fmt.Errorf("cloud-init setup failed in golden VM (exit %d):\n%s",
-				exitErr.ExitCode(), tailLines(serialBuf.String(), 30))
+		if !errors.Is(err, errGoldenSSHRetry) {
+			return err
 		}
 
 		time.Sleep(3 * time.Second)
 	}
 
 	return fmt.Errorf("timed out waiting for SSH on golden VM (port %d):\n%s", port, tailLines(serialBuf.String(), 30))
+}
+
+var errGoldenSSHRetry = errors.New("ssh not ready yet")
+
+func checkGoldenSSHAttempt(
+	ctx, deadlineCtx context.Context,
+	port int,
+	privPath string,
+	serialBuf *syncBuffer,
+) error {
+	err := runGoldenSSH(deadlineCtx, port, privPath, "cloud-init status --wait >/dev/null 2>&1")
+	if err == nil {
+		return nil
+	}
+
+	if deadlineCtx.Err() != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		return fmt.Errorf(
+			"timed out waiting for SSH on golden VM (port %d):\n%s",
+			port, tailLines(serialBuf.String(), 30),
+		)
+	}
+
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
+		return fmt.Errorf("cloud-init setup failed in golden VM (exit %d):\n%s",
+			exitErr.ExitCode(), tailLines(serialBuf.String(), 30))
+	}
+
+	return errGoldenSSHRetry
 }
 
 func runGoldenSSH(ctx context.Context, port int, privPath, remoteCmd string) error {

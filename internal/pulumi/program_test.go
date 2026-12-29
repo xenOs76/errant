@@ -195,6 +195,19 @@ func TestMultiNetworkProgramAndCloudInit(t *testing.T) {
 		t.Fatal("expected distinct network resource keys for a-b and a_b")
 	}
 
+	staticNets := []config.ResolvedNetwork{
+		{Name: "main", Mode: "private", Subnet: "10.20.0.0/24", Gateway: "10.20.0.1", DHCP: false},
+	}
+	staticNode := config.ResolvedNode{
+		Name:       "static-1",
+		Interfaces: []config.ResolvedNodeInterface{{Network: "main", IP: "10.20.0.10"}},
+	}
+
+	staticCfg := renderCloudInitNetworkConfig(staticNets, staticNode, 0)
+	if !strings.Contains(staticCfg, "10.20.0.10/24") || !strings.Contains(staticCfg, "via: 10.20.0.1") {
+		t.Errorf("expected static address and default gateway in netplan config, got:\n%s", staticCfg)
+	}
+
 	mocks := &clusterMocks{}
 
 	err := pulumi.RunErr(func(ctx *pulumi.Context) error {

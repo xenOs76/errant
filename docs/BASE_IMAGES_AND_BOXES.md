@@ -58,7 +58,7 @@ Most teams outgrow manual `vagrant package` workflows in favor of reproducible, 
 - **Local Golden `.qcow2` Consumption**: Point `defaults.image` (or a profile/node `image`) at a local pre-updated `.qcow2` built via Packer, `virt-customize`, or a standalone builder VM. Errant uploads it once per storage pool and backs all nodes off it via COW overlays.
 - **Step Checkpoints (`steps:` + snapshots)**: Put slow update/bootstrap tasks in step 1 of `Errantfile.yaml` and use `errant steps revert 1` to reset nodes without destroying and recreating them.
 - **Declarative NixOS `images:` (`internal/builder/builder.go`)**: Builds and caches custom NixOS `.qcow2` images automatically before creating cluster nodes.
-- **Golden Base Image Builder (`builder: libvirt` / `qemu`)**: Boots a temporary QEMU/KVM VM from a `source` image/box, runs `inline` or Ansible `playbook` provisioning, executes `cloud-init clean` + sysprep, shuts down cleanly, and caches the resulting compressed `.qcow2` as the base volume for cluster nodes.
+- **Golden Base Image Builder (`builder: libvirt` / `qemu`)**: Boots a temporary QEMU/KVM VM from a local or remote QCOW2 `source` image (extract the QCOW2 disk first if starting from a Vagrant `.box` archive), runs `inline` or Ansible `playbook` provisioning, executes `cloud-init clean` + sysprep, shuts down cleanly, and caches the resulting compressed `.qcow2` as the base volume for cluster nodes.
 
 ### Potential Future Extensions for `images:`
 
