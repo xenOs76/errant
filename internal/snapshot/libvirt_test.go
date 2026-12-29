@@ -2,7 +2,9 @@ package snapshot
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -464,5 +466,72 @@ func TestLibvirtManagerDeleteExternalSnapshotErrors(t *testing.T) {
 
 	if hasCommandArg(recorded, "snapshot-delete", "--metadata") {
 		t.Errorf("did not expect snapshot-delete when snapshot-dumpxml fails, got: %v", recorded)
+	}
+}
+
+func TestLibvirtManagerDiskTargetsSourceAndDeleteOverlay(t *testing.T) {
+	origExec := execCommand
+	defer func() { execCommand = origExec }()
+
+	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		joined := strings.Join(args, " ")
+
+		switch {
+		case strings.Contains(joined, "domblklist"):
+			return exec.CommandContext(ctx, "printf",
+				" Type   Device   Target   Source\n"+
+					"-------------------------------------------------\n"+
+					" file   disk     vda      /var/lib/libvirt/images/a.qcow2\n"+
+					" file   cdrom    sda      /tmp/seed.iso\n",
+			)
+		case strings.Contains(joined, "vol-path"):
+			return exec.CommandContext(ctx, "printf", "/var/lib/libvirt/vmstore/vol1.qcow2\n")
+		case strings.Contains(joined, "vol-delete"):
+			return exec.CommandContext(ctx, "false")
+		default:
+			return exec.CommandContext(ctx, "true")
+		}
+	}
+
+	mgr := NewLibvirtManager()
+
+	targets, err := mgr.snapshotDiskTargets(t.Context(), "vm1")
+	if err != nil {
+		t.Fatalf("snapshotDiskTargets failed: %v", err)
+	}
+
+	if len(targets) != 1 || targets[0] != "vda" {
+		t.Errorf("expected [vda], got %v", targets)
+	}
+
+	fileDisk := domainDiskXML{}
+	fileDisk.Source.File = "/tmp/disk.qcow2"
+
+	if got := mgr.resolveDiskSourcePath(t.Context(), fileDisk); got != "/tmp/disk.qcow2" {
+		t.Errorf("expected /tmp/disk.qcow2, got %q", got)
+	}
+
+	poolDisk := domainDiskXML{}
+	poolDisk.Source.Pool = "vmstore"
+	poolDisk.Source.Volume = "vol1.qcow2"
+
+	if got := mgr.resolveDiskSourcePath(t.Context(), poolDisk); got != "/var/lib/libvirt/vmstore/vol1.qcow2" {
+		t.Errorf("expected resolved pool vol path, got %q", got)
+	}
+
+	if got := mgr.resolveDiskSourcePath(t.Context(), domainDiskXML{}); got != "" {
+		t.Errorf("expected empty path, got %q", got)
+	}
+
+	tmpOverlay := filepath.Join(t.TempDir(), "overlay.qcow2")
+	if err := os.WriteFile(tmpOverlay, []byte("x"), 0o600); err != nil {
+		t.Fatalf("writing temp overlay: %v", err)
+	}
+
+	mgr.deleteOverlayVolumes(t.Context(), "", nil)
+	mgr.deleteOverlayVolumes(t.Context(), "default", []string{"rel-vol", tmpOverlay})
+
+	if _, err := os.Stat(tmpOverlay); !os.IsNotExist(err) {
+		t.Errorf("expected fallback os.Remove to delete %s", tmpOverlay)
 	}
 }

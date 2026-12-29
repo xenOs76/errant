@@ -260,3 +260,27 @@ func TestNonPlainLogWriterFlushAndDevNullTTY(t *testing.T) {
 	tail := r.Tail(10)
 	require.Equal(t, []string{"line1", "trailing-no-newline"}, tail)
 }
+
+func TestTickCmdAndPlainRunnerRun(t *testing.T) {
+	t.Parallel()
+
+	cmd := tickCmd()
+	require.NotNil(t, cmd)
+
+	var out bytes.Buffer
+
+	r := NewRunner("PlainRun", []string{"One"}, Options{
+		Plain: true,
+		Out:   &out,
+	})
+	err := r.Run(t.Context(), func(runner *Runner) error {
+		runner.StartTask(0)
+		runner.CompleteTask(0)
+		runner.appendLogLine("hello")
+
+		return nil
+	})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "PlainRun")
+	require.Equal(t, []string{"hello"}, r.Tail(1))
+}

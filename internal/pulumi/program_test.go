@@ -232,3 +232,39 @@ func TestMultiNetworkProgramAndCloudInit(t *testing.T) {
 		t.Errorf("expected 2 libvirt Network resources, got %d (%v)", netCount, mocks.resources)
 	}
 }
+
+func TestDefaultGatewayForNetworkAndBuildFilesystems(t *testing.T) {
+	if got := defaultGatewayForNetwork(config.ResolvedNetwork{Gateway: "10.0.0.254"}); got != "10.0.0.254" {
+		t.Errorf("expected explicit gateway, got %q", got)
+	}
+
+	if got := defaultGatewayForNetwork(config.ResolvedNetwork{Subnet: "192.168.50.0/24"}); got != "192.168.50.1" {
+		t.Errorf("expected 192.168.50.1, got %q", got)
+	}
+
+	if got := defaultGatewayForNetwork(config.ResolvedNetwork{Subnet: "not-a-cidr"}); got != "" {
+		t.Errorf("expected empty gateway for invalid CIDR, got %q", got)
+	}
+
+	if got := defaultGatewayForNetwork(config.ResolvedNetwork{Subnet: "fd00::/64"}); got != "" {
+		t.Errorf("expected empty gateway for IPv6 CIDR, got %q", got)
+	}
+
+	cluster := &config.ResolvedCluster{ProjectDir: "/tmp/proj"}
+	node := config.ResolvedNode{
+		SyncedFolders: []config.SyncedFolderConfig{
+			{Source: "data", Target: "/mnt/data", Type: "virtiofs", ReadOnly: true},
+			{Source: "/abs", Target: "/mnt/abs", Type: "9p"},
+			{Source: "ignored", Target: "/mnt/ign", Type: "nfs"},
+		},
+	}
+
+	fsList, hasVirtioFS := buildFilesystems(cluster, node)
+	if !hasVirtioFS {
+		t.Error("expected hasVirtioFS to be true")
+	}
+
+	if len(fsList) != 2 {
+		t.Fatalf("expected 2 filesystems, got %d", len(fsList))
+	}
+}

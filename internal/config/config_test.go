@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -897,5 +898,38 @@ func TestSelectTopologyDeterministic(t *testing.T) {
 		if cluster.Topology != "alpha" {
 			t.Fatalf("expected deterministic topology 'alpha', got %q", cluster.Topology)
 		}
+	}
+}
+
+func TestDefaultBridgeNameDetectStoragePoolAndValidateErrors(t *testing.T) {
+	if got := defaultBridgeName("short"); got != "virbr-short" {
+		t.Errorf("expected virbr-short, got %q", got)
+	}
+
+	longBridge := defaultBridgeName("very-long-network-name")
+	if len(longBridge) > 15 || !strings.HasPrefix(longBridge, "virbr-") {
+		t.Errorf("expected hashed bridge <= 15 chars, got %q", longBridge)
+	}
+
+	if got := detectStoragePool(""); got != "default" {
+		t.Errorf("expected default pool, got %q", got)
+	}
+
+	if got := detectStoragePool("nvme"); got != "nvme" {
+		t.Errorf("expected nvme pool, got %q", got)
+	}
+
+	t.Setenv("PATH", t.TempDir())
+
+	if got := detectStoragePool("auto"); got != "default" {
+		t.Errorf("expected fallback default pool, got %q", got)
+	}
+
+	if err := ValidateYAML([]byte("version: [unclosed")); err == nil {
+		t.Error("expected YAML parse error")
+	}
+
+	if err := ValidateYAML([]byte("version: 99\n")); err == nil {
+		t.Error("expected schema validation error")
 	}
 }

@@ -386,3 +386,99 @@ func TestProvisionStepLocalRunsOnce(t *testing.T) {
 		t.Fatalf("expected 1 local provisioner call for step, got %d", calls)
 	}
 }
+
+func TestStepTargetNodesAndLoadLocalScript(t *testing.T) {
+	cluster := &config.ResolvedCluster{
+		Nodes: []config.ResolvedNode{
+			{Name: "cp-1", Role: "control-plane"},
+			{Name: "w-1", Role: "worker"},
+			{Name: "w-2", Role: "worker"},
+		},
+	}
+
+	all := StepTargetNodes(cluster, config.ResolvedStep{})
+	if len(all) != 3 {
+		t.Fatalf("expected all 3 nodes, got %d", len(all))
+	}
+
+	filtered := StepTargetNodes(cluster, config.ResolvedStep{
+		Nodes: []string{"cp-1"},
+		Roles: []string{"worker"},
+	})
+	if len(filtered) != 3 {
+		t.Fatalf("expected 3 matched nodes, got %d", len(filtered))
+	}
+
+	onlyCP := StepTargetNodes(cluster, config.ResolvedStep{Nodes: []string{"cp-1"}})
+	if len(onlyCP) != 1 || onlyCP[0].Name != "cp-1" {
+		t.Fatalf("unexpected filtered nodes: %+v", onlyCP)
+	}
+
+	dir := t.TempDir()
+	scriptPath := filepath.Join(dir, "run.sh")
+
+	if err := os.WriteFile(scriptPath, []byte("echo hi\n"), 0o600); err != nil {
+		t.Fatalf("writing script: %v", err)
+	}
+
+	content, label, err := loadLocalScript(config.ProvisionConfig{Script: "run.sh"}, dir)
+	if err != nil || content != "echo hi\n" || label != "run.sh" {
+		t.Fatalf("unexpected loadLocalScript result: %q %q %v", content, label, err)
+	}
+
+	if _, _, err := loadLocalScript(config.ProvisionConfig{Script: "missing.sh"}, dir); err == nil {
+		t.Error("expected error for missing local script")
+	}
+}
+
+func TestProvisionStepPerNodeAndErrors(t *testing.T) {
+	origSSH := execSSHCommand
+	execSSHCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "true")
+	}
+
+	t.Cleanup(func() { execSSHCommand = origSSH })
+
+	var calls int
+
+	origLocal := execLocalCommand
+	execLocalCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+		calls++
+
+		return exec.CommandContext(ctx, "true")
+	}
+
+	t.Cleanup(func() { execLocalCommand = origLocal })
+
+	cluster := &config.ResolvedCluster{
+		ProjectDir: t.TempDir(),
+		Nodes: []config.ResolvedNode{
+			{Name: "cp-1", Role: "control-plane"},
+			{Name: "w-1", Role: "worker"},
+		},
+	}
+
+	step := config.ResolvedStep{
+		Index: 2,
+		Name:  "per-node-step",
+		Provision: []config.ProvisionConfig{
+			{Type: "local", Scope: "node", Inline: "echo ok"},
+		},
+	}
+
+	if err := ProvisionStep(t.Context(), cluster, "/fake/ssh_config", step); err != nil {
+		t.Fatalf("ProvisionStep failed: %v", err)
+	}
+
+	if calls != 2 {
+		t.Fatalf("expected 2 per-node calls, got %d", calls)
+	}
+
+	execLocalCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "false")
+	}
+
+	if err := ProvisionStep(t.Context(), cluster, "/fake/ssh_config", step); err == nil {
+		t.Error("expected error when per-node provisioner fails")
+	}
+}

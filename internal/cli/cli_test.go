@@ -1339,3 +1339,59 @@ func TestAdhocStepDisambiguationWithDeclarativeStep(t *testing.T) {
 		t.Errorf("expected ambiguity note mentioning user:app, got:\n%s", out)
 	}
 }
+
+func TestExecuteUpAndUIHelpers(t *testing.T) {
+	cfgPath, _, _ := setupStepLifecycleTest(t)
+	projectDir := filepath.Dir(cfgPath)
+
+	if err := writeActiveTopology(projectDir, "other-topo"); err != nil {
+		t.Fatalf("writeActiveTopology: %v", err)
+	}
+
+	cluster := &config.ResolvedCluster{
+		Project:    "step-cli-test",
+		ProjectDir: projectDir,
+		Topology:   "dev",
+		Nodes: []config.ResolvedNode{
+			{Name: "debian-vm", IP: "192.168.57.10", Role: "worker"},
+		},
+	}
+
+	if err := executeUp(t.Context(), cluster, cfgPath, false, true); err != nil {
+		t.Fatalf("executeUp failed: %v", err)
+	}
+
+	for _, status := range []string{"running", "shut off", "not created", "other"} {
+		if got := formatDomainStatus(status); !strings.Contains(got, status) {
+			t.Errorf("formatDomainStatus(%q) = %q", status, got)
+		}
+	}
+
+	if got := padStyled("abc", 6); got != "abc   " {
+		t.Errorf("expected padded string, got %q", got)
+	}
+
+	if got := padStyled("abcdef", 3); got != "abcdef" {
+		t.Errorf("expected unpadded string, got %q", got)
+	}
+
+	_ = snapshot.SaveState(projectDir, &snapshot.State{
+		CurrentKind:     snapshot.StepKindUser,
+		CurrentStepName: "exp",
+	})
+
+	hdr := formatStatusHeader(projectDir, "step-cli-test", "dev")
+	if !strings.Contains(hdr, "user:exp") || !strings.Contains(hdr, "active") {
+		t.Errorf("unexpected status header: %q", hdr)
+	}
+
+	_ = snapshot.SaveState(projectDir, &snapshot.State{
+		CurrentStep:     1,
+		CurrentStepName: "web",
+	})
+
+	hdr = formatStatusHeader(projectDir, "step-cli-test", "dev")
+	if !strings.Contains(hdr, "Step: 1 (web)") {
+		t.Errorf("unexpected auto step header: %q", hdr)
+	}
+}

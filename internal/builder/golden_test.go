@@ -297,6 +297,86 @@ func TestWaitForGoldenSSHAndAnsible(t *testing.T) {
 	}, 2222, "/tmp/key"))
 }
 
+func TestBuildGoldenImageWithAnsibleFakeTools(t *testing.T) {
+	cacheDir := t.TempDir()
+	src := filepath.Join(t.TempDir(), "base.qcow2")
+	require.NoError(t, os.WriteFile(src, []byte("base"), 0o600))
+
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+	writeFakeExec(t, binDir, "qemu-img", `#!/bin/sh
+if [ "$1" = "create" ]; then
+  echo ok > "$8"
+  exit 0
+fi
+if [ "$1" = "convert" ]; then
+  [ -f "$6" ] || exit 1
+  echo ok > "$7"
+  exit 0
+fi
+exit 1
+`)
+	doneFile := filepath.Join(t.TempDir(), "qemu-done")
+
+	writeFakeExec(t, binDir, "qemu-system-x86_64",
+		"#!/bin/sh\nwhile [ ! -f "+doneFile+" ]; do :; done\n",
+	)
+	writeFakeExec(t, binDir, "ssh",
+		"#!/bin/sh\ncase \"$*\" in *poweroff*) : > "+doneFile+" ;; esac\nexit 0\n",
+	)
+	writeFakeExec(t, binDir, "ansible-playbook", "#!/bin/sh\nexit 0\n")
+
+	var out, errOut bytes.Buffer
+
+	restore := SetOutput(&out, &errOut)
+	defer restore()
+
+	cfg := config.ImageBuildConfig{
+		Builder:  "libvirt",
+		Source:   src,
+		Playbook: "site.yml",
+	}
+
+	got, err := BuildGoldenImage(t.Context(), "ansible-golden", cfg, src, cacheDir)
+	require.NoError(t, err)
+	require.FileExists(t, got)
+	require.Contains(t, out.String(), "Running Ansible playbook site.yml")
+	require.Contains(t, out.String(), "Built and cached golden base image")
+}
+
+func TestCheckGoldenSSHAttemptAndErrors(t *testing.T) {
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+
+	var buf syncBuffer
+
+	writeFakeExec(t, binDir, "ssh", "#!/bin/sh\nexit 255\n")
+
+	err := checkGoldenSSHAttempt(t.Context(), t.Context(), 2222, "/tmp/key", &buf)
+	require.ErrorIs(t, err, errGoldenSSHRetry)
+
+	writeFakeExec(t, binDir, "ssh", "#!/bin/sh\nexit 2\n")
+
+	err = checkGoldenSSHAttempt(t.Context(), t.Context(), 2222, "/tmp/key", &buf)
+	require.ErrorContains(t, err, "cloud-init setup failed")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err = checkGoldenSSHAttempt(t.Context(), ctx, 2222, "/tmp/key", &buf)
+	require.ErrorContains(t, err, "timed out waiting for SSH")
+
+	writeFakeExec(t, binDir, "ansible-playbook", "#!/bin/sh\nexit 1\n")
+
+	err = runGoldenAnsible(t.Context(), config.ImageBuildConfig{Playbook: "site.yml"}, 2222, "/tmp/key")
+	require.ErrorContains(t, err, "ansible-playbook site.yml failed")
+
+	writeFakeExec(t, binDir, "qemu-img", "#!/bin/sh\nexit 1\n")
+	require.ErrorContains(t, createGoldenOverlay(t.Context(), "/tmp/src", "/tmp/dst"), "creating golden overlay")
+	outQCOW2 := filepath.Join(t.TempDir(), "out.qcow2")
+	require.ErrorContains(t, convertGoldenImage(t.Context(), "u", "/tmp/ov", outQCOW2), "converting golden image")
+}
+
 func writeFakeExec(t *testing.T, dir, name, body string) {
 	t.Helper()
 
