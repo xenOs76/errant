@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -232,4 +233,30 @@ func TestNonPlainRunnerStateUpdatesAndMarkClosed(t *testing.T) {
 	// Unhandled message type hits fallback return.
 	_, cmd := m.Update(struct{}{})
 	require.Nil(t, cmd)
+}
+
+func TestNonPlainLogWriterFlushAndDevNullTTY(t *testing.T) {
+	t.Parallel()
+
+	devNull, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = devNull.Close() })
+
+	require.False(t, IsInteractiveTTY(devNull))
+
+	r := &Runner{
+		title:  "FlushTest",
+		tasks:  []taskEntry{{Name: "Step1", State: StatePending}},
+		out:    io.Discard,
+		errOut: io.Discard,
+	}
+
+	w := r.LogWriter()
+	_, err = io.WriteString(w, "line1\ntrailing-no-newline")
+	require.NoError(t, err)
+
+	r.flushLogWriters()
+
+	tail := r.Tail(10)
+	require.Equal(t, []string{"line1", "trailing-no-newline"}, tail)
 }

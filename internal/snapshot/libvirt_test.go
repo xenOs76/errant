@@ -396,3 +396,73 @@ func TestLibvirtManagerCleanupAllFileBackedNonDefaultPool(t *testing.T) {
 		t.Errorf("did not expect --pool default for file-backed non-default pool volume, got: %v", recorded)
 	}
 }
+
+func TestLibvirtManagerDeleteExternalSnapshotErrors(t *testing.T) {
+	origExec := execCommand
+	defer func() { execCommand = origExec }()
+
+	// 1. Stopped domain with active overlay must fail before deleting metadata.
+	var recorded [][]string
+
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		recorded = append(recorded, append([]string{name}, args...))
+		joined := strings.Join(args, " ")
+
+		switch {
+		case strings.Contains(joined, "snapshot-info"):
+			return exec.CommandContext(ctx, "printf", "Name:           errant-step-1\nLocation:       external\n")
+		case strings.Contains(joined, "snapshot-dumpxml"):
+			snapXML := `<domainsnapshot><disks>` +
+				`<disk name="vda" snapshot="external">` +
+				`<source file="/var/lib/libvirt/images/proj-vm-vda-errant-step-1.qcow2"/>` +
+				`</disk></disks></domainsnapshot>`
+
+			return exec.CommandContext(ctx, "printf", "%s", snapXML)
+		case strings.Contains(joined, "domstate"):
+			return exec.CommandContext(ctx, "printf", "shut off\n")
+		case strings.Contains(joined, "dumpxml"):
+			xmlOut := `<domain><devices>` +
+				`<disk device="disk"><source file="/var/lib/libvirt/images/proj-vm-vda-errant-step-1.qcow2"/>` +
+				`<target dev="vda"/></disk></devices></domain>`
+
+			return exec.CommandContext(ctx, "printf", "%s", xmlOut)
+		default:
+			return exec.CommandContext(ctx, "true")
+		}
+	}
+
+	mgr := NewLibvirtManager()
+	if err := mgr.Delete(t.Context(), "proj-vm", "errant-step-1"); err == nil {
+		t.Fatal("expected error deleting active external snapshot while domain is stopped")
+	}
+
+	if hasCommandArg(recorded, "snapshot-delete", "--metadata") ||
+		hasCommandArg(recorded, "vol-delete", "errant-step-1") {
+		t.Errorf("did not expect snapshot-delete or vol-delete on error, got: %v", recorded)
+	}
+
+	// 2. snapshot-dumpxml failure must abort before snapshot-delete --metadata.
+	recorded = nil
+
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		recorded = append(recorded, append([]string{name}, args...))
+		joined := strings.Join(args, " ")
+
+		switch {
+		case strings.Contains(joined, "snapshot-info"):
+			return exec.CommandContext(ctx, "printf", "Name:           errant-step-1\nLocation:       external\n")
+		case strings.Contains(joined, "snapshot-dumpxml"):
+			return exec.CommandContext(ctx, "false")
+		default:
+			return exec.CommandContext(ctx, "true")
+		}
+	}
+
+	if err := mgr.Delete(t.Context(), "proj-vm", "errant-step-1"); err == nil {
+		t.Fatal("expected error when snapshot-dumpxml fails")
+	}
+
+	if hasCommandArg(recorded, "snapshot-delete", "--metadata") {
+		t.Errorf("did not expect snapshot-delete when snapshot-dumpxml fails, got: %v", recorded)
+	}
+}
