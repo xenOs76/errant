@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/xenos76/errant/internal/config"
 	"github.com/xenos76/errant/internal/generator"
+	"github.com/xenos76/errant/internal/tui"
 )
 
 var (
@@ -81,6 +83,7 @@ type upProvisionPlan struct {
 	AllNodesExisted bool
 }
 
+// ShouldProvision reports whether provisioning should run for this up invocation.
 func (p upProvisionPlan) ShouldProvision() bool {
 	if p.Force {
 		return true
@@ -122,45 +125,32 @@ func executeUpWithOpts(
 	sshConfigFile := filepath.Join(projectDir, ".errant", "ssh_config")
 	inventoryFile := filepath.Join(projectDir, ".errant", "inventory.ini")
 
-	styledTopo := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(cluster.Topology)
-	styledProject := lipgloss.NewStyle().Foreground(colorCyan).Render(cluster.Project)
-	fmt.Println(formatStep("Errant", fmt.Sprintf("Deploying topology: %s (project: %s)", styledTopo, styledProject)))
-
-	if err := generator.GenerateSSHConfig(cluster, sshConfigFile); err != nil {
-		return fmt.Errorf("failed generating SSH config: %w", err)
+	if prev := readActiveTopology(projectDir); prev != "" && prev != cluster.Topology {
+		warnMsg := lipgloss.NewStyle().Foreground(colorAmber).Render(
+			fmt.Sprintf(
+				"Warning: active topology was %q; switching to %q (run 'errant destroy -t %s' if %s is still up).",
+				prev, cluster.Topology, prev, prev,
+			),
+		)
+		fmt.Fprintln(os.Stderr, formatStep("Errant", warnMsg))
 	}
 
-	if err := generator.GenerateAnsibleInventory(cluster, inventoryFile); err != nil {
-		return fmt.Errorf("failed generating Ansible inventory: %w", err)
+	tasks := []string{
+		"Generate SSH & Ansible artifacts",
+		"Apply topology infrastructure (Pulumi)",
+		"Provision & verify VM readiness",
+	}
+	if !opts.SkipSteps && (len(cluster.Steps) > 0 || opts.TargetStep != "") {
+		tasks = append(tasks, "Apply lifecycle steps & snapshots")
 	}
 
-	runner := runnerFactory(projectDir, cluster.Project)
-	allNodesExisted := checkAllNodesExisted(ctx, runner, cluster)
+	title := fmt.Sprintf("Errant — Deploying topology: %s (project: %s)", cluster.Topology, cluster.Project)
 
-	fmt.Println(formatStep("Errant", "Applying topology infrastructure (Pulumi)..."))
-
-	if err := runner.Apply(ctx, cluster); err != nil {
+	err := runWithTUI(ctx, title, tasks, func(r *tui.Runner) error {
+		return runUpTasks(ctx, r, cluster, projectDir, sshConfigFile, inventoryFile, opts)
+	})
+	if err != nil {
 		return err
-	}
-
-	if err := runner.Start(ctx, cluster); err != nil {
-		return err
-	}
-
-	plan := upProvisionPlan{
-		Force:           opts.ForceProvision,
-		Skip:            opts.SkipProvision,
-		AllNodesExisted: allNodesExisted,
-	}
-
-	if err := handleProvisioning(ctx, cluster, sshConfigFile, plan); err != nil {
-		return err
-	}
-
-	if !opts.SkipSteps {
-		if err := handleUpSteps(ctx, cluster, sshConfigFile, opts.TargetStep); err != nil {
-			return err
-		}
 	}
 
 	printClusterSummary(cluster, sshConfigFile, inventoryFile)
@@ -168,8 +158,88 @@ func executeUpWithOpts(
 	return nil
 }
 
+func runUpTasks(
+	ctx context.Context,
+	r *tui.Runner,
+	cluster *config.ResolvedCluster,
+	projectDir, sshConfigFile, inventoryFile string,
+	opts upOptions,
+) error {
+	r.StartTask(0)
+
+	if err := generator.GenerateSSHConfig(cluster, sshConfigFile); err != nil {
+		r.FailTask(0)
+
+		return fmt.Errorf("failed generating SSH config: %w", err)
+	}
+
+	if err := generator.GenerateAnsibleInventory(cluster, inventoryFile); err != nil {
+		r.FailTask(0)
+
+		return fmt.Errorf("failed generating Ansible inventory: %w", err)
+	}
+
+	r.CompleteTask(0)
+	r.StartTask(1)
+
+	runner := runnerFactory(projectDir, cluster.Project)
+	allNodesExisted := checkAllNodesExisted(ctx, runner, cluster)
+
+	r.Printf("%s", formatStep("Errant", "Applying topology infrastructure (Pulumi)..."))
+
+	if err := runner.Apply(ctx, cluster); err != nil {
+		r.FailTask(1)
+
+		return err
+	}
+
+	if err := writeActiveTopology(projectDir, cluster.Topology); err != nil {
+		r.FailTask(1)
+
+		return err
+	}
+
+	if err := runner.Start(ctx, cluster); err != nil {
+		r.FailTask(1)
+
+		return err
+	}
+
+	r.CompleteTask(1)
+	r.StartTask(2)
+
+	plan := upProvisionPlan{
+		Force:           opts.ForceProvision,
+		Skip:            opts.SkipProvision,
+		AllNodesExisted: allNodesExisted,
+	}
+
+	if err := handleProvisioning(ctx, r.LogWriter(), cluster, sshConfigFile, plan); err != nil {
+		r.FailTask(2)
+
+		return err
+	}
+
+	r.CompleteTask(2)
+
+	if !opts.SkipSteps && (len(cluster.Steps) > 0 || opts.TargetStep != "") {
+		r.StartTask(3)
+
+		if err := handleUpSteps(ctx, r.LogWriter(), cluster, sshConfigFile, opts.TargetStep); err != nil {
+			r.FailTask(3)
+
+			return err
+		}
+
+		r.CompleteTask(3)
+	}
+
+	return nil
+}
+
 func handleUpSteps(
 	ctx context.Context,
+	out io.Writer,
 	cluster *config.ResolvedCluster,
 	sshConfigFile string,
 	targetStep string,
@@ -190,7 +260,7 @@ func handleUpSteps(
 
 	mgr := snapshotManagerFactory()
 
-	return applyStepsThrough(ctx, os.Stdout, mgr, cluster, sshConfigFile, targetIdx)
+	return applyStepsThrough(ctx, out, mgr, cluster, sshConfigFile, targetIdx)
 }
 
 func checkAllNodesExisted(ctx context.Context, runner EngineRunner, cluster *config.ResolvedCluster) bool {
@@ -206,12 +276,13 @@ func checkAllNodesExisted(ctx context.Context, runner EngineRunner, cluster *con
 
 func handleProvisioning(
 	ctx context.Context,
+	out io.Writer,
 	cluster *config.ResolvedCluster,
 	sshConfigFile string,
 	plan upProvisionPlan,
 ) error {
 	if plan.ShouldProvision() {
-		fmt.Println("\n" + formatStep("Errant", "Provisioning virtual machines..."))
+		_, _ = fmt.Fprintln(out, formatStep("Errant", "Provisioning virtual machines..."))
 
 		if err := provisionClusterFunc(ctx, cluster, sshConfigFile, ""); err != nil {
 			return fmt.Errorf("provisioning failed: %w", err)
@@ -224,22 +295,27 @@ func handleProvisioning(
 		skipMsg := lipgloss.NewStyle().Foreground(colorAmber).Render(
 			"Skipping provisioning (VMs already created; use --provision or 'errant provision' to run provisioners)",
 		)
-		fmt.Println("\n" + formatStep("Errant", skipMsg))
+		_, _ = fmt.Fprintln(out, formatStep("Errant", skipMsg))
 	}
 
-	return ensureNodesReady(ctx, cluster, sshConfigFile)
+	return ensureNodesReady(ctx, out, cluster, sshConfigFile)
 }
 
-func ensureNodesReady(ctx context.Context, cluster *config.ResolvedCluster, sshConfigFile string) error {
+func ensureNodesReady(
+	ctx context.Context,
+	out io.Writer,
+	cluster *config.ResolvedCluster,
+	sshConfigFile string,
+) error {
 	for _, node := range cluster.Nodes {
-		fmt.Println(formatStep(node.Name, "Waiting for SSH availability..."))
+		_, _ = fmt.Fprintln(out, formatStep(node.Name, "Waiting for SSH availability..."))
 
 		if err := waitForSSHFunc(ctx, sshConfigFile, node.Name, 90*time.Second); err != nil {
 			return err
 		}
 
 		if err := mountSyncedFoldersFunc(ctx, sshConfigFile, node); err != nil {
-			fmt.Printf("    * Warning mounting synced folders on %s: %v\n", node.Name, err)
+			_, _ = fmt.Fprintf(out, "    * Warning mounting synced folders on %s: %v\n", node.Name, err)
 		}
 	}
 

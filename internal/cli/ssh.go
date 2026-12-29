@@ -68,11 +68,39 @@ func runSSH(args []string) error {
 	sshArgs = append(sshArgs, extraArgs...)
 
 	sshCmd := execSSHCommand("ssh", sshArgs...)
+	sshCmd.Env = sanitizeSSHTermEnv(os.Environ())
 	sshCmd.Stdin = os.Stdin
 	sshCmd.Stdout = os.Stdout
 	sshCmd.Stderr = os.Stderr
 
 	return sshCmd.Run()
+}
+
+// sanitizeSSHTermEnv maps modern terminal TERM values (e.g. xterm-ghostty) that are often
+// missing from minimal guest terminfo databases to xterm-256color so TUI tools like htop work.
+func sanitizeSSHTermEnv(environ []string) []string {
+	needsFallback := map[string]bool{
+		"xterm-ghostty": true,
+		"xterm-kitty":   true,
+		"alacritty":     true,
+		"wezterm":       true,
+		"foot":          true,
+		"foot-extra":    true,
+		"rio":           true,
+	}
+
+	out := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		if val, ok := strings.CutPrefix(entry, "TERM="); ok && needsFallback[val] {
+			out = append(out, "TERM=xterm-256color")
+
+			continue
+		}
+
+		out = append(out, entry)
+	}
+
+	return out
 }
 
 func newSSHCmd() *cobra.Command {

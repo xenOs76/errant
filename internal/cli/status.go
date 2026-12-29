@@ -25,22 +25,7 @@ func newStatusCmd() *cobra.Command {
 			projectDir := filepath.Dir(cfgPath)
 			runner := runnerFactory(projectDir, cluster.Project)
 
-			headerCluster := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(cluster.Project)
-			headerTopo := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(cluster.Topology)
-
-			stepSuffix := ""
-
-			if snapshot.StateExists(projectDir) {
-				if st, err := snapshot.LoadState(projectDir); err == nil {
-					if st.CurrentKind == snapshot.StepKindUser {
-						stepSuffix = " | Step: user:" + st.CurrentStepName
-					} else {
-						stepSuffix = fmt.Sprintf(" | Step: %d (%s)", st.CurrentStep, st.CurrentStepName)
-					}
-				}
-			}
-
-			fmt.Printf("Cluster: %s | Topology: %s%s\n\n", headerCluster, headerTopo, stepSuffix)
+			fmt.Printf("%s\n\n", formatStatusHeader(projectDir, cluster.Project, cluster.Topology))
 			fmt.Printf("%-22s %-16s %-14s %-12s %s\n", "NAME", "IP", "ROLE", "STATUS", "CPUS/RAM")
 			fmt.Printf("%-22s %-16s %-14s %-12s %s\n", "----", "--", "----", "------", "--------")
 
@@ -59,4 +44,29 @@ func newStatusCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func formatStatusHeader(projectDir, project, topology string) string {
+	headerCluster := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(project)
+
+	topoLabel := topology
+	if readActiveTopology(projectDir) == topology {
+		topoLabel += " (active)"
+	}
+
+	headerTopo := lipgloss.NewStyle().Foreground(colorCyan).Bold(true).Render(topoLabel)
+
+	stepSuffix := ""
+
+	if snapshot.StateExists(projectDir) {
+		if st, err := snapshot.LoadState(projectDir); err == nil {
+			if st.CurrentKind == snapshot.StepKindUser {
+				stepSuffix = " | Step: user:" + st.CurrentStepName
+			} else {
+				stepSuffix = fmt.Sprintf(" | Step: %d (%s)", st.CurrentStep, st.CurrentStepName)
+			}
+		}
+	}
+
+	return fmt.Sprintf("Cluster: %s | Topology: %s%s", headerCluster, headerTopo, stepSuffix)
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -800,5 +801,135 @@ steps:
 
 	if err := ValidateYAML(yamlData); err != nil {
 		t.Fatalf("expected schema validation to pass for type: local, got: %v", err)
+	}
+}
+
+func TestMultiNetworkResolution(t *testing.T) {
+	yamlData := []byte(`
+version: "1"
+project: multus-test
+defaults:
+  image: ubuntu-26.04
+topologies:
+  multus:
+    networks:
+      main:
+        mode: private
+        subnet: 192.168.56.0/24
+        bridge: errbr-56
+        dhcp: true
+      service:
+        mode: private
+        subnet: 192.168.58.0/24
+        bridge: errbr-58
+        dhcp: true
+    nodes:
+      - name: kube-control-plane
+        role: control-plane
+        interfaces:
+          - network: main
+            ip: 192.168.56.10
+          - network: service
+            ip: 192.168.58.10
+      - name: service-host
+        role: service-host
+        interfaces:
+          - network: main
+            ip: 192.168.56.30
+          - network: service
+            ip: 192.168.58.30
+`)
+
+	cfgPath := filepath.Join(t.TempDir(), "Errantfile.yaml")
+	if err := os.WriteFile(cfgPath, yamlData, 0o600); err != nil {
+		t.Fatalf("writing temp Errantfile: %v", err)
+	}
+
+	cfg, err := LoadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadFile failed: %v", err)
+	}
+
+	cluster, err := cfg.ResolveCluster("multus")
+	if err != nil {
+		t.Fatalf("ResolveCluster failed: %v", err)
+	}
+
+	if len(cluster.Networks) != 2 {
+		t.Fatalf("expected 2 networks, got %d", len(cluster.Networks))
+	}
+
+	if cluster.Networks[0].Name != "main" || cluster.Networks[1].Name != "service" {
+		t.Errorf("unexpected network order: %+v", cluster.Networks)
+	}
+
+	if cluster.Nodes[0].IP != "192.168.56.10" {
+		t.Errorf("expected primary IP 192.168.56.10, got %q", cluster.Nodes[0].IP)
+	}
+
+	if len(cluster.Nodes[0].Interfaces) != 2 || cluster.Nodes[0].Interfaces[1].IP != "192.168.58.10" {
+		t.Errorf("unexpected node interfaces: %+v", cluster.Nodes[0].Interfaces)
+	}
+}
+
+func TestSelectTopologyDeterministic(t *testing.T) {
+	cfg := &Config{
+		Version: "1",
+		Project: "det-test",
+		Defaults: DefaultsConfig{
+			Image: "ubuntu-26.04",
+		},
+		Topologies: map[string]TopologyConfig{
+			"zebra": {
+				Nodes: []NodeConfig{{Name: "n1"}},
+			},
+			"alpha": {
+				Nodes: []NodeConfig{{Name: "n2"}},
+			},
+		},
+	}
+
+	for range 10 {
+		cluster, err := cfg.ResolveCluster("")
+		if err != nil {
+			t.Fatalf("ResolveCluster failed: %v", err)
+		}
+
+		if cluster.Topology != "alpha" {
+			t.Fatalf("expected deterministic topology 'alpha', got %q", cluster.Topology)
+		}
+	}
+}
+
+func TestDefaultBridgeNameDetectStoragePoolAndValidateErrors(t *testing.T) {
+	if got := defaultBridgeName("short"); got != "virbr-short" {
+		t.Errorf("expected virbr-short, got %q", got)
+	}
+
+	longBridge := defaultBridgeName("very-long-network-name")
+	if len(longBridge) > 15 || !strings.HasPrefix(longBridge, "virbr-") {
+		t.Errorf("expected hashed bridge <= 15 chars, got %q", longBridge)
+	}
+
+	if got := detectStoragePool(""); got != "default" {
+		t.Errorf("expected default pool, got %q", got)
+	}
+
+	if got := detectStoragePool("nvme"); got != "nvme" {
+		t.Errorf("expected nvme pool, got %q", got)
+	}
+
+	t.Setenv("PATH", t.TempDir())
+
+	if got := detectStoragePool("auto"); got != "default" {
+		t.Errorf("expected fallback default pool, got %q", got)
+	}
+
+	if err := ValidateYAML([]byte("version: [unclosed")); err == nil {
+		t.Error("expected YAML parse error")
+	}
+
+	if err := ValidateYAML([]byte("version: 99\n")); err == nil {
+		t.Error("expected schema validation error")
 	}
 }

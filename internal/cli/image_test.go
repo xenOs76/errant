@@ -5,6 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/xenos76/errant/internal/builder"
+	"github.com/xenos76/errant/internal/config"
+	"github.com/xenos76/errant/internal/tui"
 )
 
 func TestIsImageFile(t *testing.T) {
@@ -136,4 +141,119 @@ func TestImageListCmd_EmptyCache(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("expected empty image list to succeed, got: %v", err)
 	}
+}
+
+func TestImageBuildCmd_NoDeclaredAndSuccess(t *testing.T) {
+	tmpDir := t.TempDir()
+	tmpCache := t.TempDir()
+	t.Setenv("ERRANT_CACHE_DIR", tmpCache)
+
+	emptyCfg := filepath.Join(tmpDir, "Errantfile-empty.yaml")
+	emptyContent := `
+version: "1"
+project: test-empty-images
+network:
+  subnet: "192.168.56.0/24"
+topologies:
+  standard:
+    nodes:
+      - name: vm-1
+        ip: 192.168.56.10
+`
+	require.NoError(t, os.WriteFile(emptyCfg, []byte(emptyContent), 0o644))
+
+	cmdEmpty := NewRootCmd()
+	cmdEmpty.SetArgs([]string{"image", "build", "-c", emptyCfg})
+	require.NoError(t, cmdEmpty.Execute())
+
+	// Invalid nix:// URI should be handled by buildFromURIOrAlias and return parse error.
+	cmdNix := NewRootCmd()
+	cmdNix.SetArgs([]string{"image", "build", "nix://channel:nixos-26.05?%zz"})
+	require.Error(t, cmdNix.Execute())
+
+	// Valid declared golden image with pre-cached target + fake qemu binaries.
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+
+	for _, tool := range []string{"qemu-img", "qemu-system-x86_64"} {
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, tool), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	}
+
+	srcImg := filepath.Join(tmpDir, "base.qcow2")
+	require.NoError(t, os.WriteFile(srcImg, []byte("base"), 0o600))
+
+	imgCfg := config.ImageBuildConfig{
+		Builder: "libvirt",
+		Source:  srcImg,
+	}
+	cachedTarget := filepath.Join(tmpCache, builder.CacheKey("ubuntu-golden", imgCfg))
+	require.NoError(t, os.WriteFile(cachedTarget, []byte("cached"), 0o600))
+
+	validCfg := filepath.Join(tmpDir, "Errantfile.yaml")
+	validContent := `
+version: "1"
+project: test-image-build
+images:
+  ubuntu-golden:
+    builder: libvirt
+    source: ` + srcImg + `
+network:
+  subnet: "192.168.56.0/24"
+topologies:
+  standard:
+    nodes:
+      - name: vm-1
+        ip: 192.168.56.10
+`
+	require.NoError(t, os.WriteFile(validCfg, []byte(validContent), 0o644))
+
+	cmdNamed := NewRootCmd()
+	cmdNamed.SetArgs([]string{"image", "build", "ubuntu-golden", "-c", validCfg})
+	require.NoError(t, cmdNamed.Execute())
+
+	cmdAll := NewRootCmd()
+	cmdAll.SetArgs([]string{"image", "build", "-c", validCfg})
+	require.NoError(t, cmdAll.Execute())
+}
+
+func TestImageListAndPruneEdgeCases(t *testing.T) {
+	tmpCache := t.TempDir()
+	t.Setenv("ERRANT_CACHE_DIR", tmpCache)
+
+	// Non-image file and subdirectory only.
+	require.NoError(t, os.Mkdir(filepath.Join(tmpCache, "subdir"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpCache, "notes.txt"), []byte("hi"), 0o644))
+
+	listCmd := NewRootCmd()
+	listCmd.SetArgs([]string{"image", "list"})
+	require.NoError(t, listCmd.Execute())
+
+	pruneNothing := NewRootCmd()
+	pruneNothing.SetArgs([]string{"image", "prune"})
+	require.NoError(t, pruneNothing.Execute())
+
+	t.Setenv("ERRANT_CACHE_DIR", filepath.Join(t.TempDir(), "missing"))
+
+	pruneMissing := NewRootCmd()
+	pruneMissing.SetArgs([]string{"image", "prune"})
+	require.NoError(t, pruneMissing.Execute())
+}
+
+func TestRunWithTUIHelper(t *testing.T) {
+	origPlain := plainOutput
+	plainOutput = true
+
+	defer func() { plainOutput = origPlain }()
+
+	r := tui.NewRunner("Test", []string{"step1"}, tui.Options{Plain: true})
+	restore := bindRunnerOutputs(r)
+	restore()
+
+	err := runWithTUI(t.Context(), "Test", []string{"step1"}, func(runner *tui.Runner) error {
+		runner.StartTask(0)
+		runner.CompleteTask(0)
+
+		return nil
+	})
+	require.NoError(t, err)
 }

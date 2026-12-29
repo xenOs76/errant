@@ -56,7 +56,7 @@ func TestProgressReader(t *testing.T) {
 	total := int64(len(data))
 	src := bytes.NewReader(data)
 
-	pr := newProgressReader(src, total)
+	pr := newProgressReader(src, total, io.Discard)
 	pr.isTTY = false
 
 	var dest bytes.Buffer
@@ -82,7 +82,7 @@ func TestProgressReader(t *testing.T) {
 }
 
 func TestProgressReaderTTYAndETA(t *testing.T) {
-	pr := newProgressReader(bytes.NewReader(nil), 1000)
+	pr := newProgressReader(bytes.NewReader(nil), 1000, io.Discard)
 	pr.isTTY = true
 	pr.startTime = time.Now().Add(-2 * time.Second)
 	pr.lastPrint = time.Now().Add(-1 * time.Second)
@@ -110,14 +110,14 @@ func TestProgressReaderTTYAndETA(t *testing.T) {
 	pr.renderTTY(speed)
 	pr.finish()
 
-	prUnknown := newProgressReader(bytes.NewReader(nil), -1)
+	prUnknown := newProgressReader(bytes.NewReader(nil), -1, io.Discard)
 	prUnknown.isTTY = true
 	prUnknown.startTime = time.Now().Add(-time.Second)
 	prUnknown.downloaded = 256
 	prUnknown.renderTTY("256 B/s")
 	prUnknown.finish()
 
-	prNonTTY := newProgressReader(bytes.NewReader(nil), 100)
+	prNonTTY := newProgressReader(bytes.NewReader(nil), 100, io.Discard)
 	prNonTTY.isTTY = false
 	prNonTTY.downloaded = 50
 	prNonTTY.lastPct = 50

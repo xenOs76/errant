@@ -19,9 +19,33 @@ import (
 )
 
 const (
-	// LibvirtPluginVersion specifies the bridged terraform-provider-libvirt version.
-	LibvirtPluginVersion = "v0.5.4"
+	// TerraformProviderPluginVersion specifies the Pulumi Any-Terraform-Provider plugin version.
+	TerraformProviderPluginVersion = "v1.5.1"
+	// LibvirtProviderVersion specifies the upstream dmacvicar/libvirt provider version.
+	LibvirtProviderVersion = "0.9.9"
 )
+
+var (
+	pulumiDefaultStdout io.Writer = os.Stdout
+	pulumiDefaultStderr io.Writer = os.Stderr
+)
+
+// SetDefaultOutput redirects Pulumi runner stdout/stderr and returns a restore function.
+func SetDefaultOutput(out, errOut io.Writer) func() {
+	origOut, origErr := pulumiDefaultStdout, pulumiDefaultStderr
+	if out != nil {
+		pulumiDefaultStdout = out
+	}
+
+	if errOut != nil {
+		pulumiDefaultStderr = errOut
+	}
+
+	return func() {
+		pulumiDefaultStdout = origOut
+		pulumiDefaultStderr = origErr
+	}
+}
 
 // DomainStatus encapsulates node runtime state.
 type DomainStatus struct {
@@ -65,8 +89,8 @@ func NewRunner(workDir string, projectName string) *Runner {
 		ProjectName: projectName,
 		WorkDir:     errantDir,
 		BackendURL:  "file://" + filepath.ToSlash(stateDir),
-		Stdout:      os.Stdout,
-		Stderr:      os.Stderr,
+		Stdout:      pulumiDefaultStdout,
+		Stderr:      pulumiDefaultStderr,
 	}
 }
 
@@ -238,8 +262,13 @@ func (r *Runner) prepareStack(
 		return auto.Stack{}, fmt.Errorf("upserting pulumi stack %q: %w", stackName, err)
 	}
 
-	if err := stack.Workspace().InstallPlugin(ctx, "libvirt", LibvirtPluginVersion); err != nil {
-		return auto.Stack{}, fmt.Errorf("installing libvirt plugin (%s): %w", LibvirtPluginVersion, err)
+	if err := stack.Workspace().InstallPlugin(ctx, "terraform-provider", TerraformProviderPluginVersion); err != nil {
+		return auto.Stack{}, fmt.Errorf(
+			"installing terraform-provider plugin (%s for libvirt %s): %w",
+			TerraformProviderPluginVersion,
+			LibvirtProviderVersion,
+			err,
+		)
 	}
 
 	return stack, nil

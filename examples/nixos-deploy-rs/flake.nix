@@ -2,7 +2,7 @@
   description = "NixOS remote deployment simulation sandbox with deploy-rs and Errant";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     deploy-rs = {
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -82,6 +82,8 @@
                 settings.PermitRootLogin = "prohibit-password";
               };
 
+              services.qemuGuest.enable = true;
+
               systemd.network.enable = true;
               networking.useNetworkd = true;
 
@@ -103,13 +105,23 @@
               };
               security.sudo.wheelNeedsPassword = false;
 
-              nix.settings.trusted-users = [
-                "root"
-                "errant"
-                "@wheel"
-              ];
+              nix = {
+                nixPath = [ "nixpkgs=${nixpkgs}" ];
+                registry.nixpkgs.flake = nixpkgs;
+                settings = {
+                  experimental-features = [
+                    "nix-command"
+                    "flakes"
+                  ];
+                  trusted-users = [
+                    "root"
+                    "errant"
+                    "@wheel"
+                  ];
+                };
+              };
 
-              system.stateVersion = "26.05";
+              system.stateVersion = "26.11";
             }
           )
         ];

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/xenos76/errant/internal/tui"
 )
 
 func newProvisionCmd() *cobra.Command {
@@ -40,7 +41,26 @@ func newProvisionCmd() *cobra.Command {
 				return fmt.Errorf("ssh_config not found at %s; please run 'errant up' first", sshConfigFile)
 			}
 
-			return provisionClusterFunc(ctx, cluster, sshConfigFile, targetNode)
+			taskName := "Provision cluster (" + cluster.Topology + ")"
+			if targetNode != "" {
+				taskName = "Provision node " + targetNode
+			}
+
+			title := fmt.Sprintf("Errant — Provisioning topology: %s (project: %s)", cluster.Topology, cluster.Project)
+
+			return runWithTUI(ctx, title, []string{taskName}, func(r *tui.Runner) error {
+				r.StartTask(0)
+
+				if err := provisionClusterFunc(ctx, cluster, sshConfigFile, targetNode); err != nil {
+					r.FailTask(0)
+
+					return err
+				}
+
+				r.CompleteTask(0)
+
+				return nil
+			})
 		},
 	}
 }

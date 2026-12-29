@@ -7,6 +7,7 @@ pkgs.mkShell {
   packages = with pkgs; [
     go
     pulumi
+    pulumiPackages.pulumi-go
     libvirt
     qemu
     cdrkit

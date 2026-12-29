@@ -1,9 +1,12 @@
+// Package cli implements the errant Cobra command tree and user-facing subcommands.
 package cli
 
 import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/xenos76/errant/internal/config"
@@ -27,6 +30,7 @@ var Version = "dev"
 var (
 	configFile   string
 	topologyName string
+	plainOutput  bool
 
 	runnerFactory = func(workDir, projectName string) EngineRunner {
 		return pulumi.NewRunner(workDir, projectName)
@@ -58,6 +62,10 @@ and Cloud-Init for fast, reproducible multi-node topologies.`,
 	rootCmd.PersistentFlags().StringVarP(
 		&topologyName, "topology", "t", "", "Target cluster topology (e.g. standard, ha)",
 	)
+	rootCmd.PersistentFlags().BoolVar(
+		&plainOutput, "plain", false, "Disable interactive TUI and print plain sequential output",
+	)
+	_ = rootCmd.RegisterFlagCompletionFunc("topology", completeTopologies)
 
 	rootCmd.AddCommand(newInitCmd())
 	rootCmd.AddCommand(newUpCmd())
@@ -71,6 +79,7 @@ and Cloud-Init for fast, reproducible multi-node topologies.`,
 	rootCmd.AddCommand(newValidateCmd())
 	rootCmd.AddCommand(newImageCmd())
 	rootCmd.AddCommand(newStepsCmd())
+	rootCmd.AddCommand(newTopologyCmd())
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newManCmd())
 
@@ -93,12 +102,49 @@ func loadResolvedCluster() (*config.ResolvedCluster, string, error) {
 		return nil, "", err
 	}
 
-	cluster, err := cfg.ResolveCluster(topologyName)
+	projectDir := filepath.Dir(path)
+	effectiveTopo := resolveEffectiveTopology(projectDir, cfg)
+
+	cluster, err := cfg.ResolveCluster(effectiveTopo)
 	if err != nil {
 		return nil, "", err
 	}
 
-	cluster.ProjectDir = filepath.Dir(path)
+	cluster.ProjectDir = projectDir
 
 	return cluster, path, nil
+}
+
+func completeTopologies(
+	_ *cobra.Command, _ []string, toComplete string,
+) ([]string, cobra.ShellCompDirective) {
+	path, err := config.FindConfigFile(configFile)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	cfg, err := config.LoadFile(path)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	names := make([]string, 0, len(cfg.Topologies))
+	for name := range cfg.Topologies {
+		if strings.HasPrefix(name, toComplete) {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	completions := make([]string, 0, len(names))
+	for _, name := range names {
+		if desc := cfg.Topologies[name].Description; desc != "" {
+			completions = append(completions, name+"\t"+desc)
+		} else {
+			completions = append(completions, name)
+		}
+	}
+
+	return completions, cobra.ShellCompDirectiveNoFileComp
 }

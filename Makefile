@@ -7,7 +7,7 @@ BIN     := dist/$(NAME)
 
 CGO_ENABLED ?= 0
 
-.PHONY: help build test test-stress cover cover-text cover-html cover-check \
+.PHONY: help build docs test test-stress cover cover-text cover-html cover-check \
 	lint fix vulncheck tidy vendor goreleaser-test-release bump \
 	signed-commit signed-tag bump-signed
 
@@ -17,6 +17,9 @@ help: ## list makefile targets
 build: ## build the CLI into dist/
 	mkdir -p dist
 	CGO_ENABLED=$(CGO_ENABLED) go build -ldflags "$(LDFLAGS)" -o $(BIN) .
+
+docs: ## generate HTML Errantfile reference in docs/errantfile-reference.html
+	go run ./cmd/errant-docgen
 
 test: ## run unit tests
 	go test ./... -count=1

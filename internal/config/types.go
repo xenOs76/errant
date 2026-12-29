@@ -8,6 +8,7 @@ type Config struct {
 	Project         string                      `yaml:"project" json:"project"`
 	Defaults        DefaultsConfig              `yaml:"defaults,omitempty" json:"defaults,omitzero"`
 	Network         NetworkConfig               `yaml:"network,omitempty" json:"network,omitzero"`
+	Networks        map[string]NetworkConfig    `yaml:"networks,omitempty" json:"networks,omitempty"`
 	Images          map[string]ImageBuildConfig `yaml:"images,omitempty" json:"images,omitempty"`
 	Profiles        map[string]ProfileConfig    `yaml:"profiles,omitempty" json:"profiles,omitempty"`
 	Topologies      map[string]TopologyConfig   `yaml:"topologies" json:"topologies"`
@@ -17,15 +18,18 @@ type Config struct {
 
 // ImageBuildConfig defines a declarative image build recipe (e.g. NixOS or script).
 type ImageBuildConfig struct {
-	Builder  string            `yaml:"builder,omitempty" json:"builder,omitempty"` // "nixos-generators", "nix"
-	Channel  string            `yaml:"channel,omitempty" json:"channel,omitempty"`
-	Flake    string            `yaml:"flake,omitempty" json:"flake,omitempty"`
-	Format   string            `yaml:"format,omitempty" json:"format,omitempty"` // "qcow", "openstack", "raw-efi"
-	Packages []string          `yaml:"packages,omitempty" json:"packages,omitempty"`
-	Modules  []string          `yaml:"modules,omitempty" json:"modules,omitempty"`
-	Inline   string            `yaml:"inline,omitempty" json:"inline,omitempty"`
-	Source   string            `yaml:"source,omitempty" json:"source,omitempty"`
-	Env      map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+	// Builder selects the image engine ("nixos-generators", "nix", "libvirt", "qemu").
+	Builder   string            `yaml:"builder,omitempty" json:"builder,omitempty"`
+	Channel   string            `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Flake     string            `yaml:"flake,omitempty" json:"flake,omitempty"`
+	Format    string            `yaml:"format,omitempty" json:"format,omitempty"` // "qcow", "openstack", "raw-efi"
+	Packages  []string          `yaml:"packages,omitempty" json:"packages,omitempty"`
+	Modules   []string          `yaml:"modules,omitempty" json:"modules,omitempty"`
+	Inline    string            `yaml:"inline,omitempty" json:"inline,omitempty"`
+	Source    string            `yaml:"source,omitempty" json:"source,omitempty"`
+	Playbook  string            `yaml:"playbook,omitempty" json:"playbook,omitempty"`
+	ExtraVars map[string]string `yaml:"extra_vars,omitempty" json:"extra_vars,omitempty"`
+	Env       map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
 }
 
 // DefaultsConfig contains global fallback settings.
@@ -109,30 +113,39 @@ type ProvisionConfig struct {
 	Scope     string            `yaml:"scope,omitempty" json:"scope,omitempty"`
 }
 
+// NodeInterfaceConfig binds a node network interface to a named network.
+type NodeInterfaceConfig struct {
+	Network string `yaml:"network" json:"network"`
+	IP      string `yaml:"ip,omitempty" json:"ip,omitempty"`
+	IPStart string `yaml:"ip_start,omitempty" json:"ip_start,omitempty"`
+}
+
 // NodeConfig represents a node declaration inside a topology.
 type NodeConfig struct {
-	Name          string               `yaml:"name" json:"name"`
-	Profile       string               `yaml:"profile,omitempty" json:"profile,omitempty"`
-	Role          string               `yaml:"role,omitempty" json:"role,omitempty"`
-	Count         int                  `yaml:"count,omitempty" json:"count,omitempty"`
-	IP            string               `yaml:"ip,omitempty" json:"ip,omitempty"`
-	IPStart       string               `yaml:"ip_start,omitempty" json:"ip_start,omitempty"`
-	Image         string               `yaml:"image,omitempty" json:"image,omitempty"`
-	Box           string               `yaml:"box,omitempty" json:"box,omitempty"`
-	MemoryMB      int                  `yaml:"memory_mb,omitempty" json:"memory_mb,omitempty"`
-	CPUs          int                  `yaml:"cpus,omitempty" json:"cpus,omitempty"`
-	RootDiskSize  string               `yaml:"root_disk_size,omitempty" json:"root_disk_size,omitempty"`
-	StoragePool   string               `yaml:"storage_pool,omitempty" json:"storage_pool,omitempty"`
-	Disks         []DiskConfig         `yaml:"disks,omitempty" json:"disks,omitempty"`
-	SyncedFolders []SyncedFolderConfig `yaml:"synced_folders,omitempty" json:"synced_folders,omitempty"`
-	Provision     []ProvisionConfig    `yaml:"provision,omitempty" json:"provision,omitempty"`
+	Name          string                `yaml:"name" json:"name"`
+	Profile       string                `yaml:"profile,omitempty" json:"profile,omitempty"`
+	Role          string                `yaml:"role,omitempty" json:"role,omitempty"`
+	Count         int                   `yaml:"count,omitempty" json:"count,omitempty"`
+	IP            string                `yaml:"ip,omitempty" json:"ip,omitempty"`
+	IPStart       string                `yaml:"ip_start,omitempty" json:"ip_start,omitempty"`
+	Interfaces    []NodeInterfaceConfig `yaml:"interfaces,omitempty" json:"interfaces,omitempty"`
+	Image         string                `yaml:"image,omitempty" json:"image,omitempty"`
+	Box           string                `yaml:"box,omitempty" json:"box,omitempty"`
+	MemoryMB      int                   `yaml:"memory_mb,omitempty" json:"memory_mb,omitempty"`
+	CPUs          int                   `yaml:"cpus,omitempty" json:"cpus,omitempty"`
+	RootDiskSize  string                `yaml:"root_disk_size,omitempty" json:"root_disk_size,omitempty"`
+	StoragePool   string                `yaml:"storage_pool,omitempty" json:"storage_pool,omitempty"`
+	Disks         []DiskConfig          `yaml:"disks,omitempty" json:"disks,omitempty"`
+	SyncedFolders []SyncedFolderConfig  `yaml:"synced_folders,omitempty" json:"synced_folders,omitempty"`
+	Provision     []ProvisionConfig     `yaml:"provision,omitempty" json:"provision,omitempty"`
 }
 
 // TopologyConfig is a named cluster topology (e.g., standard, ha).
 type TopologyConfig struct {
-	Description string       `yaml:"description,omitempty" json:"description,omitempty"`
-	Nodes       []NodeConfig `yaml:"nodes" json:"nodes"`
-	Steps       []StepConfig `yaml:"steps,omitempty" json:"steps,omitempty"`
+	Description string                   `yaml:"description,omitempty" json:"description,omitempty"`
+	Networks    map[string]NetworkConfig `yaml:"networks,omitempty" json:"networks,omitempty"`
+	Nodes       []NodeConfig             `yaml:"nodes" json:"nodes"`
+	Steps       []StepConfig             `yaml:"steps,omitempty" json:"steps,omitempty"`
 }
 
 // StepConfig defines a declarative lifecycle checkpoint and its provisioning actions.
@@ -162,6 +175,7 @@ type ResolvedCluster struct {
 	SnapshotMode    string
 	ShutdownTimeout time.Duration
 	Network         ResolvedNetwork
+	Networks        []ResolvedNetwork
 	Images          map[string]ImageBuildConfig
 	Nodes           []ResolvedNode
 	GlobalProvision []ProvisionConfig
@@ -170,6 +184,7 @@ type ResolvedCluster struct {
 
 // ResolvedNetwork is the normalized network configuration.
 type ResolvedNetwork struct {
+	Name    string
 	Mode    string
 	Subnet  string
 	Bridge  string
@@ -177,11 +192,18 @@ type ResolvedNetwork struct {
 	Gateway string
 }
 
+// ResolvedNodeInterface is a resolved network attachment on a node.
+type ResolvedNodeInterface struct {
+	Network string
+	IP      string
+}
+
 // ResolvedNode is an individual machine with all defaults, profiles, and overrides merged.
 type ResolvedNode struct {
 	Name          string
 	Role          string
 	IP            string
+	Interfaces    []ResolvedNodeInterface
 	Image         string
 	MemoryMB      int
 	CPUs          int

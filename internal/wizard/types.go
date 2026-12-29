@@ -1,3 +1,4 @@
+// Package wizard provides an interactive Bubble Tea TUI to scaffold new Errantfile.yaml configurations.
 package wizard
 
 // Archetype represents a pre-configured architecture template.

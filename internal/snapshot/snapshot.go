@@ -1,3 +1,4 @@
+// Package snapshot manages Libvirt domain snapshot save, restore, list, and delete operations.
 package snapshot
 
 import (

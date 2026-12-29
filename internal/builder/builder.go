@@ -1,3 +1,4 @@
+// Package builder builds and caches VM base images via nixos-generators and QEMU/libvirt golden-VM pipelines.
 package builder
 
 import (
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/xenos76/errant/internal/config"
@@ -80,6 +82,21 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	_, _ = h.Write([]byte(cfg.Builder))
 	_, _ = h.Write([]byte(cfg.Channel))
 	_, _ = h.Write([]byte(cfg.Flake))
+	_, _ = h.Write([]byte(cfg.Source))
+
+	if cfg.Source != "" {
+		if fi, err := os.Stat(cfg.Source); err == nil && !fi.IsDir() {
+			_, _ = fmt.Fprintf(h, "\x00%d:%d", fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+
+	_, _ = h.Write([]byte(cfg.Playbook))
+	if cfg.Playbook != "" {
+		if data, err := os.ReadFile(cfg.Playbook); err == nil {
+			_, _ = h.Write(data)
+		}
+	}
+
 	_, _ = h.Write([]byte(format))
 	_, _ = h.Write([]byte(cfg.Inline))
 
@@ -90,6 +107,9 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	for _, m := range cfg.Modules {
 		_, _ = h.Write([]byte(m))
 	}
+
+	writeSortedMapHash(h, cfg.ExtraVars)
+	writeSortedMapHash(h, cfg.Env)
 
 	hash := hex.EncodeToString(h.Sum(nil))[:12]
 
@@ -104,6 +124,23 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	base = strings.ReplaceAll(base, "/", "-")
 
 	return fmt.Sprintf("%s-%s-%s.qcow2", base, format, hash)
+}
+
+func writeSortedMapHash(h io.Writer, m map[string]string) {
+	if len(m) == 0 {
+		return
+	}
+
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+
+	slices.Sort(keys)
+
+	for _, k := range keys {
+		_, _ = fmt.Fprintf(h, "%d:%s=%d:%s\x00", len(k), k, len(m[k]), m[k])
+	}
 }
 
 // BuildImage builds a declarative NixOS image and caches it in cacheDir.
@@ -142,8 +179,8 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 		format = "qcow"
 	}
 
-	fmt.Printf("==> [Errant] Generating base image: %s (format: %s)\n", name, format)
-	fmt.Printf("    Destination: %s\n", targetPath)
+	_, _ = fmt.Fprintf(goldenStdout, "==> [Errant] Generating base image: %s (format: %s)\n", name, format)
+	_, _ = fmt.Fprintf(goldenStdout, "    Destination: %s\n", targetPath)
 
 	outLink := filepath.Join(tmpDir, "result")
 	args := []string{
@@ -159,8 +196,8 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 	}
 
 	cmd := exec.CommandContext(ctx, "nix", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = goldenStdout
+	cmd.Stderr = goldenStderr
 
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("nixos-generators build failed for image %s: %w", name, err)
@@ -175,7 +212,7 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 		return "", fmt.Errorf("caching built image %s to %s: %w", resolvedArtifact, targetPath, err)
 	}
 
-	fmt.Printf("✔ Generated and cached base image: %s\n", targetPath)
+	_, _ = fmt.Fprintf(goldenStdout, "✔ Generated and cached base image: %s\n", targetPath)
 
 	return targetPath, nil
 }
