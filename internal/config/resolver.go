@@ -151,9 +151,34 @@ func (c *Config) resolveNetworks(topo TopologyConfig) []ResolvedNetwork {
 		return cmp.Compare(a, b)
 	})
 
-	resolved := make([]ResolvedNetwork, 0, len(names))
+	return assignDefaultSubnets(names, merged)
+}
+
+func assignDefaultSubnets(names []string, merged map[string]NetworkConfig) []ResolvedNetwork {
+	usedSubnets := make(map[string]bool, len(names))
 	for _, name := range names {
-		resolved = append(resolved, normalizeNetworkConfig(name, merged[name]))
+		if s := merged[name].Subnet; s != "" {
+			usedSubnets[s] = true
+		}
+	}
+
+	nextOctet := 56
+	resolved := make([]ResolvedNetwork, 0, len(names))
+
+	for _, name := range names {
+		raw := merged[name]
+		rn := normalizeNetworkConfig(name, raw)
+
+		if raw.Subnet == "" {
+			for usedSubnets[rn.Subnet] && nextOctet < 254 {
+				nextOctet++
+				rn.Subnet = fmt.Sprintf("192.168.%d.0/24", nextOctet)
+			}
+
+			usedSubnets[rn.Subnet] = true
+		}
+
+		resolved = append(resolved, rn)
 	}
 
 	return resolved

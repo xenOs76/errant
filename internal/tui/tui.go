@@ -252,19 +252,25 @@ func (r *Runner) Run(ctx context.Context, fn func(r *Runner) error) error {
 
 	var workErr error
 
+	workDone := make(chan struct{})
+
 	go func() {
+		defer close(workDone)
+
 		workErr = fn(r)
+
 		r.flushLogWriters()
 		p.Send(doneMsg{Err: workErr})
 	}()
 
-	if _, err := p.Run(); err != nil {
-		r.markClosed()
+	_, runErr := p.Run()
 
-		return fmt.Errorf("running TUI: %w", err)
-	}
-
+	<-workDone
 	r.markClosed()
+
+	if runErr != nil {
+		return fmt.Errorf("running TUI: %w", runErr)
+	}
 
 	if workErr != nil {
 		if tail := r.Tail(errorTailLines); len(tail) > 0 {

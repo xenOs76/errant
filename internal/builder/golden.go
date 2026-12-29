@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -215,6 +216,8 @@ func createGoldenOverlay(ctx context.Context, sourcePath, overlayPath string) er
 		absSource = sourcePath
 	}
 
+	sizeArg := goldenOverlaySize(ctx, absSource)
+
 	cmd := exec.CommandContext(
 		ctx,
 		"qemu-img", "create",
@@ -222,13 +225,32 @@ func createGoldenOverlay(ctx context.Context, sourcePath, overlayPath string) er
 		"-F", "qcow2",
 		"-b", absSource,
 		overlayPath,
-		"25G",
+		sizeArg,
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("creating golden overlay from %s: %w\n%s", absSource, err, string(out))
 	}
 
 	return nil
+}
+
+func goldenOverlaySize(ctx context.Context, absSource string) string {
+	const minBytes int64 = 25 * 1024 * 1024 * 1024
+
+	out, err := exec.CommandContext(ctx, "qemu-img", "info", "--output=json", absSource).Output()
+	if err != nil {
+		return "25G"
+	}
+
+	var info struct {
+		VirtualSize int64 `json:"virtual-size"`
+	}
+
+	if json.Unmarshal(out, &info) == nil && info.VirtualSize > minBytes {
+		return strconv.FormatInt(info.VirtualSize, 10)
+	}
+
+	return "25G"
 }
 
 func runGoldenQEMU(ctx context.Context, overlayPath, isoPath string) error {
@@ -585,16 +607,12 @@ func runGoldenAnsible(ctx context.Context, cfg config.ImageBuildConfig, port int
 	}
 
 	if len(cfg.ExtraVars) > 0 {
-		keys := make([]string, 0, len(cfg.ExtraVars))
-		for k := range cfg.ExtraVars {
-			keys = append(keys, k)
+		extraVarsJSON, err := json.Marshal(cfg.ExtraVars)
+		if err != nil {
+			return fmt.Errorf("encoding extra_vars for playbook %s: %w", cfg.Playbook, err)
 		}
 
-		slices.Sort(keys)
-
-		for _, k := range keys {
-			args = append(args, "-e", fmt.Sprintf("%s=%s", k, cfg.ExtraVars[k]))
-		}
+		args = append(args, "-e", string(extraVarsJSON))
 	}
 
 	args = append(args, cfg.Playbook)
