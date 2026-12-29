@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xenos76/errant/internal/config"
@@ -157,10 +158,40 @@ func provisionGoldenOverlay(
 	return nil
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func convertGoldenImage(ctx context.Context, name, overlayPath, targetPath string) error {
 	_, _ = fmt.Fprintf(goldenStdout, "==> [Errant] Compressing and caching golden image %s...\n", name)
 
-	tmpTarget := targetPath + ".tmp"
+	tmpFile, err := os.CreateTemp(filepath.Dir(targetPath), filepath.Base(targetPath)+".*.part")
+	if err != nil {
+		return fmt.Errorf("creating temp file for golden image %q: %w", name, err)
+	}
+
+	tmpTarget := tmpFile.Name()
+	_ = tmpFile.Close()
+
 	convertCmd := exec.CommandContext(ctx, "qemu-img", "convert", "-p", "-O", "qcow2", "-c", overlayPath, tmpTarget)
 	convertCmd.Stdout = goldenStdout
 	convertCmd.Stderr = goldenStderr
@@ -218,7 +249,7 @@ func runGoldenQEMU(ctx context.Context, overlayPath, isoPath string) error {
 
 	cmd := exec.CommandContext(ctx, "qemu-system-x86_64", args...)
 
-	var buf bytes.Buffer
+	var buf syncBuffer
 
 	cmd.Stdout = io.MultiWriter(goldenStdout, &buf)
 	cmd.Stderr = io.MultiWriter(goldenStderr, &buf)
@@ -282,7 +313,7 @@ func renderGoldenUserData(cfg config.ImageBuildConfig, sshPubKey string) string 
 			slices.Sort(keys)
 
 			for _, k := range keys {
-				fmt.Fprintf(&sb, "      export %s=%q\n", k, cfg.Env[k])
+				fmt.Fprintf(&sb, "      export %s=%s\n", k, shellQuote(cfg.Env[k]))
 			}
 		}
 
@@ -291,25 +322,39 @@ func renderGoldenUserData(cfg config.ImageBuildConfig, sshPubKey string) string 
 		}
 	}
 
-	sb.WriteString("\nruncmd:\n")
-
-	if cfg.Inline != "" {
-		sb.WriteString("  - /tmp/errant-golden-build.sh\n")
-		sb.WriteString("  - rm -f /tmp/errant-golden-build.sh\n")
-	}
-
-	sb.WriteString("  - systemctl enable qemu-guest-agent || true\n")
-
-	if sshPubKey == "" {
-		sb.WriteString("  - cloud-init clean --logs\n")
-		sb.WriteString("  - rm -f /etc/ssh/ssh_host_*\n")
-		sb.WriteString("  - truncate -s 0 /etc/machine-id\n")
-		sb.WriteString("  - sync\n")
-		fmt.Fprintf(&sb, "  - echo %s > /dev/ttyS0 || echo %s\n", goldenOKMarker, goldenOKMarker)
-		sb.WriteString("  - systemctl poweroff || poweroff -f\n")
-	}
+	writeGoldenRuncmd(&sb, cfg, sshPubKey)
 
 	return sb.String()
+}
+
+func writeGoldenRuncmd(sb *strings.Builder, cfg config.ImageBuildConfig, sshPubKey string) {
+	sb.WriteString("\nruncmd:\n")
+
+	if sshPubKey != "" {
+		if cfg.Inline != "" {
+			sb.WriteString("  - /tmp/errant-golden-build.sh && rm -f /tmp/errant-golden-build.sh\n")
+		}
+
+		sb.WriteString("  - systemctl enable qemu-guest-agent || true\n")
+
+		return
+	}
+
+	var cmds []string
+	if cfg.Inline != "" {
+		cmds = append(cmds, "/tmp/errant-golden-build.sh", "rm -f /tmp/errant-golden-build.sh")
+	}
+
+	cmds = append(cmds,
+		"(systemctl enable qemu-guest-agent || true)",
+		"cloud-init clean --logs",
+		"rm -f /etc/ssh/ssh_host_*",
+		"truncate -s 0 /etc/machine-id",
+		"sync",
+		fmt.Sprintf("(echo %s > /dev/ttyS0 || echo %s)", goldenOKMarker, goldenOKMarker),
+		"(systemctl poweroff || poweroff -f)",
+	)
+	fmt.Fprintf(sb, "  - %s\n", strings.Join(cmds, " && "))
 }
 
 func buildGoldenWithAnsible(
@@ -348,7 +393,7 @@ func buildGoldenWithAnsible(
 
 	qemuCmd := exec.CommandContext(ctx, "qemu-system-x86_64", qemuArgs...)
 
-	var serialBuf bytes.Buffer
+	var serialBuf syncBuffer
 
 	qemuCmd.Stdout = &serialBuf
 	qemuCmd.Stderr = &serialBuf
@@ -435,9 +480,13 @@ func waitForGoldenSSH(
 	port int,
 	privPath string,
 	waitCh <-chan error,
-	serialBuf *bytes.Buffer,
+	serialBuf *syncBuffer,
 ) error {
 	deadline := time.Now().Add(5 * time.Minute)
+
+	deadlineCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-waitCh:
@@ -445,13 +494,27 @@ func waitForGoldenSSH(
 				"golden VM exited before SSH became ready (%w):\n%s",
 				err, tailLines(serialBuf.String(), 30),
 			)
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-deadlineCtx.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			return fmt.Errorf(
+				"timed out waiting for SSH on golden VM (port %d):\n%s",
+				port, tailLines(serialBuf.String(), 30),
+			)
 		default:
 		}
 
-		if err := runGoldenSSH(ctx, port, privPath, "cloud-init status --wait >/dev/null 2>&1 || true"); err == nil {
+		err := runGoldenSSH(deadlineCtx, port, privPath, "cloud-init status --wait >/dev/null 2>&1")
+		if err == nil {
 			return nil
+		}
+
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() != 255 {
+			return fmt.Errorf("cloud-init setup failed in golden VM (exit %d):\n%s",
+				exitErr.ExitCode(), tailLines(serialBuf.String(), 30))
 		}
 
 		time.Sleep(3 * time.Second)

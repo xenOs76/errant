@@ -4,7 +4,7 @@
 package config
 
 import (
-	"github.com/pulumi/pulumi-terraform-provider/sdks/go/libvirt/libvirt/internal"
+	"github.com/xenos76/errant/internal/pulumi/sdks/libvirt/libvirt/internal"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi/config"
 )

@@ -171,26 +171,34 @@ func (m *LibvirtManager) Delete(ctx context.Context, domainName, snapName string
 }
 
 func (m *LibvirtManager) deleteExternalSnapshot(ctx context.Context, domainName, snapName string) error {
-	overlayFiles := m.externalSnapshotFiles(ctx, domainName, snapName)
+	overlayFiles, err := m.externalSnapshotFiles(ctx, domainName, snapName)
+	if err != nil {
+		return err
+	}
+
 	pool := m.domainDiskPool(ctx, domainName)
 
-	if state, err := m.domainState(ctx, domainName); err == nil && state == "running" {
-		activeFiles := m.activeDiskFiles(ctx, domainName)
-		for _, dev := range activeFiles {
-			if !containsBaseFile(overlayFiles, dev.file) {
-				continue
-			}
+	state, err := m.domainState(ctx, domainName)
+	if err != nil {
+		return fmt.Errorf(
+			"checking domain state before deleting external snapshot %s on %s: %w",
+			snapName, domainName, err,
+		)
+	}
 
-			cmd := execCommand(
-				ctx, "virsh", "-c", virshURI, "blockcommit", domainName, dev.target, "--shallow", "--active", "--pivot",
-			)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf(
-					"committing external snapshot %s disk %s on %s: %s: %w",
-					snapName, dev.target, domainName, strings.TrimSpace(string(out)), err,
-				)
-			}
-		}
+	activeFiles, err := m.activeDiskFiles(ctx, domainName)
+	if err != nil {
+		return fmt.Errorf(
+			"inspecting active disks before deleting external snapshot %s on %s: %w",
+			snapName, domainName, err,
+		)
+	}
+
+	err = m.consolidateExternalSnapshot(
+		ctx, domainName, snapName, state, overlayFiles, activeFiles,
+	)
+	if err != nil {
+		return err
 	}
 
 	cmd := execCommand(ctx, "virsh", "-c", virshURI, "snapshot-delete", domainName, snapName, "--metadata")
@@ -206,22 +214,61 @@ func (m *LibvirtManager) deleteExternalSnapshot(ctx context.Context, domainName,
 	return nil
 }
 
+func (*LibvirtManager) consolidateExternalSnapshot(
+	ctx context.Context,
+	domainName, snapName, state string,
+	overlayFiles []string,
+	activeFiles []activeDiskFile,
+) error {
+	if state != "running" {
+		for _, dev := range activeFiles {
+			if containsBaseFile(overlayFiles, dev.file) {
+				return fmt.Errorf(
+					"cannot delete active external snapshot %s on %s while domain is %s "+
+						"(start domain first to consolidate)",
+					snapName, domainName, state,
+				)
+			}
+		}
+
+		return nil
+	}
+
+	for _, dev := range activeFiles {
+		if !containsBaseFile(overlayFiles, dev.file) {
+			continue
+		}
+
+		cmd := execCommand(
+			ctx, "virsh", "-c", virshURI, "blockcommit", domainName, dev.target, "--shallow", "--active", "--pivot",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf(
+				"committing external snapshot %s disk %s on %s: %s: %w",
+				snapName, dev.target, domainName, strings.TrimSpace(string(out)), err,
+			)
+		}
+	}
+
+	return nil
+}
+
 type activeDiskFile struct {
 	target string
 	file   string
 }
 
-func (*LibvirtManager) activeDiskFiles(ctx context.Context, domainName string) []activeDiskFile {
+func (*LibvirtManager) activeDiskFiles(ctx context.Context, domainName string) ([]activeDiskFile, error) {
 	cmd := execCommand(ctx, "virsh", "-c", virshURI, "dumpxml", domainName)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("virsh dumpxml %s: %w", domainName, err)
 	}
 
 	var doc domainDevicesXML
-	if xml.Unmarshal(out, &doc) != nil {
-		return nil
+	if err := xml.Unmarshal(out, &doc); err != nil {
+		return nil, fmt.Errorf("parsing dumpxml for %s: %w", domainName, err)
 	}
 
 	var active []activeDiskFile
@@ -235,7 +282,7 @@ func (*LibvirtManager) activeDiskFiles(ctx context.Context, domainName string) [
 		}
 	}
 
-	return active
+	return active, nil
 }
 
 func containsBaseFile(files []string, base string) bool {
@@ -310,18 +357,9 @@ func (m *LibvirtManager) CleanupAllSnapshots(
 		}
 
 		if m.isExternalSnapshot(ctx, domainName, snap) {
-			overlayFiles := m.externalSnapshotFiles(ctx, domainName, snap)
-			pool := m.domainDiskPool(ctx, domainName)
-
-			cmd := execCommand(ctx, "virsh", "-c", virshURI, "snapshot-delete", domainName, snap, "--metadata")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf(
-					"deleting external snapshot metadata %s on %s: %s: %w",
-					snap, domainName, strings.TrimSpace(string(out)), err,
-				)
+			if err := m.cleanupExternalSnapshotMetadata(ctx, domainName, snap); err != nil {
+				return err
 			}
-
-			m.deleteOverlayVolumes(ctx, pool, overlayFiles)
 
 			continue
 		}
@@ -332,6 +370,53 @@ func (m *LibvirtManager) CleanupAllSnapshots(
 	}
 
 	return nil
+}
+
+func (m *LibvirtManager) cleanupExternalSnapshotMetadata(
+	ctx context.Context,
+	domainName, snap string,
+) error {
+	overlayFiles, err := m.externalSnapshotFiles(ctx, domainName, snap)
+	if err != nil {
+		return err
+	}
+
+	activeFiles, _ := m.activeDiskFiles(ctx, domainName)
+	pool := m.domainDiskPool(ctx, domainName)
+
+	cmd := execCommand(ctx, "virsh", "-c", virshURI, "snapshot-delete", domainName, snap, "--metadata")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf(
+			"deleting external snapshot metadata %s on %s: %s: %w",
+			snap, domainName, strings.TrimSpace(string(out)), err,
+		)
+	}
+
+	m.deleteOverlayVolumes(ctx, pool, filterInactiveOverlays(overlayFiles, activeFiles))
+
+	return nil
+}
+
+func filterInactiveOverlays(overlayFiles []string, activeFiles []activeDiskFile) []string {
+	var safe []string
+
+	for _, f := range overlayFiles {
+		inUse := false
+
+		for _, dev := range activeFiles {
+			if filepath.Base(f) == dev.file {
+				inUse = true
+
+				break
+			}
+		}
+
+		if !inUse {
+			safe = append(safe, f)
+		}
+	}
+
+	return safe
 }
 
 func (*LibvirtManager) waitForGuestAgent(ctx context.Context, domainName string) bool {
@@ -502,10 +587,6 @@ func (m *LibvirtManager) externalDiskSpecs(ctx context.Context, domainName, snap
 		overlayName := fmt.Sprintf("%s-%s-%s.qcow2", domainName, d.Target.Dev, snapName)
 		overlayPath := filepath.Join(filepath.Dir(srcPath), overlayName)
 
-		if overlayPath != srcPath {
-			m.deleteOverlayVolumes(ctx, d.Source.Pool, []string{overlayPath})
-		}
-
 		specs = append(specs, fmt.Sprintf("%s,snapshot=external,file=%s", d.Target.Dev, overlayPath))
 	}
 
@@ -539,17 +620,18 @@ type domainSnapshotXML struct {
 	Disks []snapshotDiskXML `xml:"disks>disk"`
 }
 
-func (*LibvirtManager) externalSnapshotFiles(ctx context.Context, domainName, snapName string) []string {
+func (*LibvirtManager) externalSnapshotFiles(ctx context.Context, domainName, snapName string) ([]string, error) {
 	cmd := execCommand(ctx, "virsh", "-c", virshURI, "snapshot-dumpxml", domainName, snapName)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("inspecting external snapshot %s on %s: %s: %w",
+			snapName, domainName, strings.TrimSpace(string(out)), err)
 	}
 
 	var doc domainSnapshotXML
-	if xml.Unmarshal(out, &doc) != nil {
-		return nil
+	if err := xml.Unmarshal(out, &doc); err != nil {
+		return nil, fmt.Errorf("parsing external snapshot XML for %s on %s: %w", snapName, domainName, err)
 	}
 
 	var files []string
@@ -560,7 +642,7 @@ func (*LibvirtManager) externalSnapshotFiles(ctx context.Context, domainName, sn
 		}
 	}
 
-	return files
+	return files, nil
 }
 
 func (m *LibvirtManager) deleteOverlayVolumes(ctx context.Context, pool string, overlayPaths []string) {

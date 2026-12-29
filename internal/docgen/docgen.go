@@ -132,7 +132,7 @@ func BuildDocModel(schemaBytes []byte, goComments map[string]string) (*DocModel,
 
 	sections := make([]FieldDoc, 0, len(topOrder))
 	for _, name := range topOrder {
-		sections = append(sections, buildFieldDoc(name, name, root.Properties[name], reqSet[name], goComments))
+		sections = append(sections, buildFieldDoc("", name, name, root.Properties[name], reqSet[name], goComments))
 	}
 
 	defNames := orderedKeys(root.Defs, nil)
@@ -147,7 +147,7 @@ func BuildDocModel(schemaBytes []byte, goComments map[string]string) (*DocModel,
 		for _, pName := range propNames {
 			fields = append(
 				fields,
-				buildFieldDoc(pName, name+"."+pName, defSchema.Properties[pName], defReq[pName], goComments),
+				buildFieldDoc(name, pName, name+"."+pName, defSchema.Properties[pName], defReq[pName], goComments),
 			)
 		}
 
@@ -214,14 +214,14 @@ func ExtractGoFieldComments(path string) (map[string]string, error) {
 				continue
 			}
 
-			collectStructFieldComments(structType, comments)
+			collectStructFieldComments(typeSpec.Name.Name, structType, comments)
 		}
 	}
 
 	return comments, nil
 }
 
-func collectStructFieldComments(st *ast.StructType, out map[string]string) {
+func collectStructFieldComments(typeName string, st *ast.StructType, out map[string]string) {
 	for _, field := range st.Fields.List {
 		yamlName := extractYAMLTagName(field.Tag)
 		if yamlName == "" || yamlName == "-" {
@@ -239,8 +239,9 @@ func collectStructFieldComments(st *ast.StructType, out map[string]string) {
 
 		text := strings.TrimSpace(strings.Join(parts, " "))
 		if text != "" {
-			if _, exists := out[yamlName]; !exists {
-				out[yamlName] = text
+			key := typeName + "." + yamlName
+			if _, exists := out[key]; !exists {
+				out[key] = text
 			}
 		}
 	}
@@ -264,8 +265,27 @@ func extractYAMLTagName(tagLit *ast.BasicLit) string {
 	return ""
 }
 
+func lookupGoComment(goComments map[string]string, defName, fieldName string) string {
+	if goComments == nil {
+		return ""
+	}
+
+	if defName == "" {
+		return goComments["Config."+fieldName]
+	}
+
+	title := strings.ToUpper(defName[:1]) + defName[1:]
+	for _, candidate := range []string{defName, title, title + "Config"} {
+		if c, ok := goComments[candidate+"."+fieldName]; ok {
+			return c
+		}
+	}
+
+	return ""
+}
+
 func buildFieldDoc(
-	name, path string,
+	defName, name, path string,
 	s rawSchema,
 	required bool,
 	goComments map[string]string,
@@ -273,8 +293,8 @@ func buildFieldDoc(
 	typeStr, refAnchor := resolveTypeAndRef(s)
 
 	desc := s.Description
-	if desc == "" && goComments != nil {
-		desc = goComments[name]
+	if desc == "" {
+		desc = lookupGoComment(goComments, defName, name)
 	}
 
 	fd := FieldDoc{
@@ -311,7 +331,7 @@ func buildFieldDoc(
 		for _, cName := range orderedKeys(s.Properties, nil) {
 			fd.Children = append(
 				fd.Children,
-				buildFieldDoc(cName, path+"."+cName, s.Properties[cName], childReq[cName], goComments),
+				buildFieldDoc(name, cName, path+"."+cName, s.Properties[cName], childReq[cName], goComments),
 			)
 		}
 	}

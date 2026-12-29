@@ -12,6 +12,7 @@ import (
 
 type progressReader struct {
 	reader     io.Reader
+	writer     io.Writer
 	total      int64
 	downloaded int64
 	startTime  time.Time
@@ -21,12 +22,21 @@ type progressReader struct {
 	done       bool
 }
 
-func newProgressReader(r io.Reader, total int64) *progressReader {
-	isTTY := isatty.IsTerminal(os.Stdout.Fd()) || isatty.IsCygwinTerminal(os.Stdout.Fd())
+func newProgressReader(r io.Reader, total int64, w io.Writer) *progressReader {
+	if w == nil {
+		w = os.Stdout
+	}
+
+	var isTTY bool
+	if f, ok := w.(*os.File); ok {
+		isTTY = isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd())
+	}
+
 	now := time.Now()
 
 	return &progressReader{
 		reader:    r,
+		writer:    w,
 		total:     total,
 		startTime: now,
 		lastPrint: now,
@@ -84,10 +94,10 @@ func (pr *progressReader) renderTTY(speed string) {
 		pct := ratio * 100
 		eta := pr.calculateETA()
 
-		fmt.Printf("\r    Progress: [%s] %5.1f%% (%s / %s) %s %s   ",
+		_, _ = fmt.Fprintf(pr.writer, "\r    Progress: [%s] %5.1f%% (%s / %s) %s %s   ",
 			bar, pct, FormatBytes(pr.downloaded), FormatBytes(pr.total), speed, eta)
 	} else {
-		fmt.Printf("\r    Downloaded: %s (%s)   ", FormatBytes(pr.downloaded), speed)
+		_, _ = fmt.Fprintf(pr.writer, "\r    Downloaded: %s (%s)   ", FormatBytes(pr.downloaded), speed)
 	}
 }
 
@@ -96,7 +106,7 @@ func (pr *progressReader) renderNonTTY() {
 		pct := int((float64(pr.downloaded) / float64(pr.total)) * 100)
 		if pct/10 != pr.lastPct/10 {
 			pr.lastPct = pct
-			fmt.Printf("==> [Errant] Download progress: %d%% (%s / %s)\n",
+			_, _ = fmt.Fprintf(pr.writer, "==> [Errant] Download progress: %d%% (%s / %s)\n",
 				pct, FormatBytes(pr.downloaded), FormatBytes(pr.total))
 		}
 	}
@@ -138,14 +148,14 @@ func (pr *progressReader) finish() {
 	if pr.isTTY {
 		if pr.total > 0 {
 			bar := renderBar(1.0, 25)
-			fmt.Printf("\r    Progress: [%s] 100.0%% (%s / %s) Complete!%s\n",
+			_, _ = fmt.Fprintf(pr.writer, "\r    Progress: [%s] 100.0%% (%s / %s) Complete!%s\n",
 				bar, FormatBytes(pr.total), FormatBytes(pr.total), strings.Repeat(" ", 15))
 		} else {
-			fmt.Printf("\r    Downloaded: %s Complete!%s\n",
+			_, _ = fmt.Fprintf(pr.writer, "\r    Downloaded: %s Complete!%s\n",
 				FormatBytes(pr.downloaded), strings.Repeat(" ", 20))
 		}
 	} else if pr.total > 0 && pr.lastPct < 100 {
-		fmt.Printf("==> [Errant] Download complete: %s\n", FormatBytes(pr.downloaded))
+		_, _ = fmt.Fprintf(pr.writer, "==> [Errant] Download complete: %s\n", FormatBytes(pr.downloaded))
 	}
 }
 

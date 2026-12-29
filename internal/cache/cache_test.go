@@ -66,9 +66,8 @@ func TestResolveImageRemote(t *testing.T) {
 		t.Fatalf("ResolveImage failed: %v", err)
 	}
 
-	expectedFile := filepath.Join(tmpDir, "test-distro.qcow2")
-	if cachedPath != expectedFile {
-		t.Errorf("expected %s, got %s", expectedFile, cachedPath)
+	if filepath.Dir(cachedPath) != tmpDir || !strings.HasSuffix(cachedPath, "-test-distro.qcow2") {
+		t.Errorf("expected <hash>-test-distro.qcow2 in %s, got %s", tmpDir, cachedPath)
 	}
 
 	// Second resolve should hit cache directly
@@ -112,8 +111,8 @@ func TestResolveClusterImageAndErrors(t *testing.T) {
 		t.Fatalf("ResolveClusterImage remote failed: %v", err)
 	}
 
-	if filepath.Base(cachedPath) != "distro.img" {
-		t.Errorf("expected distro.img, got %s", filepath.Base(cachedPath))
+	if !strings.HasSuffix(filepath.Base(cachedPath), "-distro.img") {
+		t.Errorf("expected <hash>-distro.img, got %s", filepath.Base(cachedPath))
 	}
 
 	if _, err := ResolveImage(server.URL + "/missing.img"); err == nil {
@@ -149,7 +148,7 @@ func TestSetOutputAndDeclaredImages(t *testing.T) {
 	defer server.Close()
 
 	// Root URL without filename should fall back to image-<hash>.img.
-	rootPath, err := resolveRemoteImage(server.URL+"/", tmpDir)
+	rootPath, err := resolveRemoteImage(t.Context(), server.URL+"/", tmpDir)
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(filepath.Base(rootPath), "image-"))
 	require.FileExists(t, rootPath)

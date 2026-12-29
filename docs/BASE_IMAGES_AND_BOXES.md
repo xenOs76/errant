@@ -47,7 +47,7 @@ Most teams outgrow manual `vagrant package` workflows in favor of reproducible, 
 
 - **Sysprep / Cleanup Before Freezing**: Always clear `/etc/machine-id` (`truncate -s 0 /etc/machine-id`), remove `/etc/ssh/ssh_host_*`, and run `cloud-init clean --logs` so cloned nodes regenerate unique identities and run user-data on first boot.
 - **Versioning & Checksums**: Tag built images with versions or content hashes (e.g., `debian-13-2026.12.qcow2`) rather than mutating a single unversioned file in place while active VMs have COW overlays pointing to it.
-- **Garbage Collection**: Old base images and pool volumes accumulate quickly; prune unused images periodically (`errant image prune`).
+- **Garbage Collection**: Old base images and pool volumes accumulate quickly; `errant image prune` removes interrupted `.part` download files, while `errant image prune --all` removes all completed cached images without checking which are unused.
 
 ---
 
@@ -58,10 +58,10 @@ Most teams outgrow manual `vagrant package` workflows in favor of reproducible, 
 - **Local Golden `.qcow2` Consumption**: Point `defaults.image` (or a profile/node `image`) at a local pre-updated `.qcow2` built via Packer, `virt-customize`, or a standalone builder VM. Errant uploads it once per storage pool and backs all nodes off it via COW overlays.
 - **Step Checkpoints (`steps:` + snapshots)**: Put slow update/bootstrap tasks in step 1 of `Errantfile.yaml` and use `errant steps revert 1` to reset nodes without destroying and recreating them.
 - **Declarative NixOS `images:` (`internal/builder/builder.go`)**: Builds and caches custom NixOS `.qcow2` images automatically before creating cluster nodes.
+- **Golden Base Image Builder (`builder: libvirt` / `qemu`)**: Boots a temporary QEMU/KVM VM from a `source` image/box, runs `inline` or Ansible `playbook` provisioning, executes `cloud-init clean` + sysprep, shuts down cleanly, and caches the resulting compressed `.qcow2` as the base volume for cluster nodes.
 
 ### Potential Future Extensions for `images:`
 
-To support non-NixOS specialized base images natively inside `Errantfile.yaml`, the `images:` schema (`imageBuildConfig`) could be extended with:
+To support offline image patching natively inside `Errantfile.yaml`, the `images:` schema (`imageBuildConfig`) could be extended with:
 
 1. **`builder: virt-customize`**: Takes a `source` image/box, `packages`, and `inline`/`scripts`, patches the cached `.qcow2` offline via `libguestfs`, and keys the cache by input hash.
-2. **`builder: libvirt` (template VM)**: Boots a temporary single VM from `source`, runs `provision:` steps, executes `cloud-init clean` + sysprep, shuts down cleanly, and caches the resulting `.qcow2` as the base volume for all cluster nodes.

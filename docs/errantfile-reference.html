@@ -1843,7 +1843,7 @@
 
       
         
-<div class="field-card" id="field-secondaryDisk.format" data-searchable="secondaryDisk.format format string &#34;qcow&#34;, &#34;openstack&#34;, &#34;raw-efi&#34; qcow2 raw ">
+<div class="field-card" id="field-secondaryDisk.format" data-searchable="secondaryDisk.format format string  qcow2 raw ">
   <div class="field-header">
     <span class="field-path">secondaryDisk.format</span>
     
@@ -1853,7 +1853,7 @@
     <span class="badge badge-def">default: qcow2</span>
     <span class="badge badge-enum">qcow2</span><span class="badge badge-enum">raw</span>
   </div>
-  <p class="field-desc">&#34;qcow&#34;, &#34;openstack&#34;, &#34;raw-efi&#34;</p>
+  
   
   
 </div>
@@ -2253,6 +2253,15 @@
         const text = (card.getAttribute('data-searchable') || card.textContent).toLowerCase();
         card.classList.toggle('hidden', q !== '' && !text.includes(q));
       });
+      if (q !== '') {
+        document.querySelectorAll('.field-card:not(.hidden)').forEach(card => {
+          let parent = card.parentElement && card.parentElement.closest('.field-card');
+          while (parent) {
+            parent.classList.remove('hidden');
+            parent = parent.parentElement && parent.parentElement.closest('.field-card');
+          }
+        });
+      }
       document.querySelectorAll('.section-block').forEach(sec => {
         if (q === '') {
           sec.classList.remove('hidden');

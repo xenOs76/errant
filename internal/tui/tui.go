@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-isatty"
 )
 
 const (
@@ -72,24 +75,20 @@ type Runner struct {
 	errOut  io.Writer
 	program *tea.Program
 
-	mu     sync.Mutex
-	ring   []string
-	closed bool
+	mu      sync.Mutex
+	ring    []string
+	closed  bool
+	writers []*lineWriter
 }
 
-// IsInteractiveTTY reports whether w is a character terminal device.
+// IsInteractiveTTY reports whether w is an interactive terminal device.
 func IsInteractiveTTY(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
 	}
 
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-
-	return (fi.Mode() & os.ModeCharDevice) != 0
+	return isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd())
 }
 
 // NewRunner creates a Runner for the given title and ordered task names.
@@ -131,7 +130,23 @@ func (r *Runner) LogWriter() io.Writer {
 		return r.out
 	}
 
-	return &lineWriter{runner: r}
+	lw := &lineWriter{runner: r}
+
+	r.mu.Lock()
+	r.writers = append(r.writers, lw)
+	r.mu.Unlock()
+
+	return lw
+}
+
+func (r *Runner) flushLogWriters() {
+	r.mu.Lock()
+	writers := slices.Clone(r.writers)
+	r.mu.Unlock()
+
+	for _, lw := range writers {
+		lw.Flush()
+	}
 }
 
 // Printf writes a formatted log line to the runner's output.
@@ -239,6 +254,7 @@ func (r *Runner) Run(ctx context.Context, fn func(r *Runner) error) error {
 
 	go func() {
 		workErr = fn(r)
+		r.flushLogWriters()
 		p.Send(doneMsg{Err: workErr})
 	}()
 
@@ -301,6 +317,18 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	}
 
 	return n, nil
+}
+
+// Flush forwards any remaining buffered bytes as a final log line.
+func (w *lineWriter) Flush() {
+	w.mu.Lock()
+	rem := strings.TrimRight(w.buf.String(), "\r\n")
+	w.buf.Reset()
+	w.mu.Unlock()
+
+	if rem != "" {
+		w.runner.appendLogLine(rem)
+	}
 }
 
 type model struct {
@@ -502,8 +530,8 @@ func (m model) visibleLogLines() []string {
 
 	visible := make([]string, 0, m.maxLines)
 	for _, line := range m.logs[start:end] {
-		if m.width > 6 && len(line) > m.width-4 {
-			line = line[:m.width-7] + "..."
+		if m.width > 6 {
+			line = ansi.Truncate(line, m.width-4, "...")
 		}
 
 		visible = append(visible, line)

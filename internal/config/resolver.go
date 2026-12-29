@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -158,17 +159,35 @@ func (c *Config) resolveNetworks(topo TopologyConfig) []ResolvedNetwork {
 	return resolved
 }
 
+func defaultBridgeName(name string) string {
+	candidate := "virbr-" + name
+	if len(candidate) <= 15 {
+		return candidate
+	}
+
+	sum := sha256.Sum256([]byte(name))
+	suffix := fmt.Sprintf("-%x", sum[:2])
+	maxPrefix := 15 - len("virbr-") - len(suffix)
+	prefix := name
+
+	if len(prefix) > maxPrefix {
+		prefix = prefix[:maxPrefix]
+	}
+
+	return "virbr-" + prefix + suffix
+}
+
 func normalizeNetworkConfig(name string, raw NetworkConfig) ResolvedNetwork {
 	resolvedNet := ResolvedNetwork{
 		Name:    name,
 		Mode:    "private",
 		Subnet:  "192.168.56.0/24",
-		Bridge:  "virbr-" + name,
+		Bridge:  defaultBridgeName(name),
 		DHCP:    true,
 		Gateway: raw.Gateway,
 	}
 
-	if name == "main" || name == "default" {
+	if name == "main" {
 		resolvedNet.Bridge = "virbr56"
 	}
 

@@ -50,7 +50,7 @@ func clearActiveTopology(projectDir string) error {
 	return nil
 }
 
-func resolveEffectiveTopology(projectDir string, cfg *config.Config) string {
+func resolveEffectiveTopology(projectDir string, _ *config.Config) string {
 	if topologyName != "" {
 		return topologyName
 	}
@@ -60,9 +60,7 @@ func resolveEffectiveTopology(projectDir string, cfg *config.Config) string {
 	}
 
 	if active := readActiveTopology(projectDir); active != "" {
-		if _, ok := cfg.Topologies[active]; ok {
-			return active
-		}
+		return active
 	}
 
 	return ""

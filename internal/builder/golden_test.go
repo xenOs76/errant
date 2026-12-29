@@ -63,7 +63,7 @@ func TestRenderGoldenUserData(t *testing.T) {
 		"#cloud-config",
 		"qemu-guest-agent",
 		"socat",
-		"export FOO=\"bar\"",
+		"export FOO='bar'",
 		"apt-get upgrade -y",
 		"cloud-init clean --logs",
 		"truncate -s 0 /etc/machine-id",
@@ -199,7 +199,12 @@ func TestBuildGoldenImageCacheHitAndFakeQEMU(t *testing.T) {
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir)
 	writeFakeExec(t, binDir, "qemu-img", `#!/bin/sh
-if [ "$1" = "create" ] || [ "$1" = "convert" ]; then
+if [ "$1" = "create" ]; then
+  echo ok > "$8"
+  exit 0
+fi
+if [ "$1" = "convert" ]; then
+  [ -f "$6" ] || exit 1
   echo ok > "$7"
   exit 0
 fi
@@ -216,6 +221,10 @@ exit 1
 	require.NoError(t, err)
 	require.FileExists(t, got)
 	require.Contains(t, out.String(), "Built and cached golden base image")
+
+	srcBytes, err := os.ReadFile(cfg.Source)
+	require.NoError(t, err)
+	require.Equal(t, []byte("base"), srcBytes)
 
 	// Second call should hit cache without running qemu.
 	out.Reset()
@@ -251,7 +260,7 @@ func TestWaitForGoldenSSHAndAnsible(t *testing.T) {
 	waitCh := make(chan error, 1)
 	waitCh <- errors.New("exited")
 
-	var buf bytes.Buffer
+	var buf syncBuffer
 
 	err := waitForGoldenSSH(t.Context(), 2222, "/tmp/key", waitCh, &buf)
 	require.ErrorContains(t, err, "exited before SSH became ready")

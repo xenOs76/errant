@@ -2,7 +2,7 @@
 // errant-docgen generates the standalone HTML Errantfile reference documentation.
 package main
 
-//go:generate go run .
+//go:generate go -C ../.. run ./cmd/errant-docgen
 
 import (
 	"fmt"

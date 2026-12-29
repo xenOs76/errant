@@ -177,9 +177,9 @@ func buildDeclaredRecipes(ctx context.Context, cfg *config.Config, targetName, _
 		return nil
 	}
 
-	names := make([]string, 0, len(cfg.Images))
-	for name := range cfg.Images {
-		names = append(names, name)
+	names, err := collectImageNames(cfg, cfgPath)
+	if err != nil {
+		return err
 	}
 
 	return runWithTUI(ctx, "Errant — Building declared images", names, func(r *tui.Runner) error {
@@ -197,6 +197,19 @@ func buildDeclaredRecipes(ctx context.Context, cfg *config.Config, targetName, _
 
 		return nil
 	})
+}
+
+func collectImageNames(cfg *config.Config, cfgPath string) ([]string, error) {
+	names := make([]string, 0, len(cfg.Images))
+	for name := range cfg.Images {
+		if strings.TrimSpace(name) == "" {
+			return nil, fmt.Errorf("empty image recipe name declared in %s", cfgPath)
+		}
+
+		names = append(names, name)
+	}
+
+	return names, nil
 }
 
 func executeBuildImage(ctx context.Context, targetName string) error {

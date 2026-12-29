@@ -226,6 +226,15 @@
         const text = (card.getAttribute('data-searchable') || card.textContent).toLowerCase();
         card.classList.toggle('hidden', q !== '' && !text.includes(q));
       });
+      if (q !== '') {
+        document.querySelectorAll('.field-card:not(.hidden)').forEach(card => {
+          let parent = card.parentElement && card.parentElement.closest('.field-card');
+          while (parent) {
+            parent.classList.remove('hidden');
+            parent = parent.parentElement && parent.parentElement.closest('.field-card');
+          }
+        });
+      }
       document.querySelectorAll('.section-block').forEach(sec => {
         if (q === '') {
           sec.classList.remove('hidden');

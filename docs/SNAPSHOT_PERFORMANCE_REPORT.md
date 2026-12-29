@@ -17,7 +17,7 @@ From [`examples/k8s-homelab/Errantfile.yaml`](../examples/k8s-homelab/Errantfile
   - `control-plane` (and `kube-cp-1` in `ha`) has a secondary `20G` `qcow2` disk (`vdb`).
   - Cloud-init NoCloud ISO (`cdrom`) is automatically excluded from snapshots via `--diskspec <dev>,snapshot=no` in `nonSnapshotDisks`.
 - **Filesystems**: No `virtiofs` mounts are configured in `k8s-homelab` (unlike `examples/debian/Errantfile.yaml`, which uses `virtiofs` + `memfd` shared memory backing).
-- **Guest Agent**: `internal/pulumi/program.go` does **not** currently attach a `qemu-guest-agent` (`org.qemu.guest_agent.0`) virtio-serial channel to domains.
+- **Guest Agent**: In the pre-change `k8s-homelab` baseline, `internal/pulumi/program.go` did not attach a `qemu-guest-agent` (`org.qemu.guest_agent.0`) virtio-serial channel (now implemented alongside `snapshot_mode: disk-live` in `internal/snapshot/libvirt.go`).
 
 ### Why `snapshot_mode: disk` Is Slow
 

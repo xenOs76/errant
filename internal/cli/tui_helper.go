@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"io"
 
 	"github.com/xenos76/errant/internal/builder"
 	"github.com/xenos76/errant/internal/cache"
@@ -11,7 +12,21 @@ import (
 )
 
 func runWithTUI(ctx context.Context, title string, tasks []string, fn func(r *tui.Runner) error) error {
-	r := tui.NewRunner(title, tasks, tui.Options{Plain: plainOutput})
+	return runWithTUIWriters(ctx, nil, nil, title, tasks, fn)
+}
+
+func runWithTUIWriters(
+	ctx context.Context,
+	out, errOut io.Writer,
+	title string,
+	tasks []string,
+	fn func(r *tui.Runner) error,
+) error {
+	r := tui.NewRunner(title, tasks, tui.Options{
+		Plain: plainOutput,
+		Out:   out,
+		Err:   errOut,
+	})
 
 	if !r.IsPlain() {
 		restore := bindRunnerOutputs(r)

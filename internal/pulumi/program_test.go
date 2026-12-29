@@ -186,9 +186,13 @@ func TestMultiNetworkProgramAndCloudInit(t *testing.T) {
 		{Network: "service", IP: "192.168.58.10"},
 	}
 
-	netCfg := renderCloudInitNetworkConfig(cluster.Nodes[0], 0)
+	netCfg := renderCloudInitNetworkConfig(cluster.Networks, cluster.Nodes[0], 0)
 	if !strings.Contains(netCfg, "use-routes: false") {
 		t.Errorf("expected secondary interface use-routes: false in netplan config, got:\n%s", netCfg)
+	}
+
+	if networkResourceKey("a-b") == networkResourceKey("a_b") {
+		t.Fatal("expected distinct network resource keys for a-b and a_b")
 	}
 
 	mocks := &clusterMocks{}

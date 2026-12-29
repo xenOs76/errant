@@ -84,6 +84,12 @@ func CacheKey(name string, cfg config.ImageBuildConfig) string {
 	_, _ = h.Write([]byte(cfg.Flake))
 	_, _ = h.Write([]byte(cfg.Source))
 
+	if cfg.Source != "" {
+		if fi, err := os.Stat(cfg.Source); err == nil && !fi.IsDir() {
+			_, _ = fmt.Fprintf(h, "\x00%d:%d", fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+
 	_, _ = h.Write([]byte(cfg.Playbook))
 	if cfg.Playbook != "" {
 		if data, err := os.ReadFile(cfg.Playbook); err == nil {
@@ -133,7 +139,7 @@ func writeSortedMapHash(h io.Writer, m map[string]string) {
 	slices.Sort(keys)
 
 	for _, k := range keys {
-		_, _ = io.WriteString(h, k+"="+m[k])
+		_, _ = fmt.Fprintf(h, "%d:%s=%d:%s\x00", len(k), k, len(m[k]), m[k])
 	}
 }
 
@@ -173,8 +179,8 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 		format = "qcow"
 	}
 
-	fmt.Printf("==> [Errant] Generating base image: %s (format: %s)\n", name, format)
-	fmt.Printf("    Destination: %s\n", targetPath)
+	_, _ = fmt.Fprintf(goldenStdout, "==> [Errant] Generating base image: %s (format: %s)\n", name, format)
+	_, _ = fmt.Fprintf(goldenStdout, "    Destination: %s\n", targetPath)
 
 	outLink := filepath.Join(tmpDir, "result")
 	args := []string{
@@ -190,8 +196,8 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 	}
 
 	cmd := exec.CommandContext(ctx, "nix", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = goldenStdout
+	cmd.Stderr = goldenStderr
 
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("nixos-generators build failed for image %s: %w", name, err)
@@ -206,7 +212,7 @@ func BuildImage(ctx context.Context, name string, cfg config.ImageBuildConfig, c
 		return "", fmt.Errorf("caching built image %s to %s: %w", resolvedArtifact, targetPath, err)
 	}
 
-	fmt.Printf("✔ Generated and cached base image: %s\n", targetPath)
+	_, _ = fmt.Fprintf(goldenStdout, "✔ Generated and cached base image: %s\n", targetPath)
 
 	return targetPath, nil
 }

@@ -88,7 +88,7 @@ func ResolveClusterImage(
 	}
 
 	if strings.HasPrefix(rawImage, "http://") || strings.HasPrefix(rawImage, "https://") {
-		return resolveRemoteImage(rawImage, cacheDir)
+		return resolveRemoteImage(ctx, rawImage, cacheDir)
 	}
 
 	return rawImage, nil
@@ -104,11 +104,16 @@ func resolveDeclaredImage(
 		return builder.BuildImage(ctx, rawImage, imgCfg, cacheDir)
 	}
 
+	cachedPath := filepath.Join(cacheDir, builder.CacheKey(rawImage, imgCfg))
+	if fi, err := os.Stat(cachedPath); err == nil && fi.Size() > 0 {
+		return cachedPath, nil
+	}
+
 	sourcePath := imgCfg.Source
 	if strings.HasPrefix(sourcePath, "http://") || strings.HasPrefix(sourcePath, "https://") {
 		var err error
 
-		sourcePath, err = resolveRemoteImage(sourcePath, cacheDir)
+		sourcePath, err = resolveRemoteImage(ctx, sourcePath, cacheDir)
 		if err != nil {
 			return "", fmt.Errorf("resolving source image for %q: %w", rawImage, err)
 		}
@@ -117,7 +122,7 @@ func resolveDeclaredImage(
 	return builder.BuildGoldenImage(ctx, rawImage, imgCfg, sourcePath, cacheDir)
 }
 
-func resolveRemoteImage(rawImage, cacheDir string) (string, error) {
+func resolveRemoteImage(ctx context.Context, rawImage, cacheDir string) (string, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return "", fmt.Errorf("creating image cache directory %s: %w", cacheDir, err)
 	}
@@ -127,10 +132,14 @@ func resolveRemoteImage(rawImage, cacheDir string) (string, error) {
 		return "", fmt.Errorf("parsing image URL %s: %w", rawImage, err)
 	}
 
-	filename := filepath.Base(u.Path)
-	if filename == "" || filename == "/" || filename == "." {
-		hash := sha256.Sum256([]byte(rawImage))
-		filename = fmt.Sprintf("image-%x.img", hash[:8])
+	urlHash := sha256.Sum256([]byte(rawImage))
+	base := filepath.Base(u.Path)
+
+	var filename string
+	if base == "" || base == "/" || base == "." {
+		filename = fmt.Sprintf("image-%x.img", urlHash[:8])
+	} else {
+		filename = fmt.Sprintf("%x-%s", urlHash[:8], base)
 	}
 
 	targetPath := filepath.Join(cacheDir, filename)
@@ -138,7 +147,7 @@ func resolveRemoteImage(rawImage, cacheDir string) (string, error) {
 		return targetPath, nil
 	}
 
-	return downloadImage(rawImage, targetPath)
+	return downloadImage(ctx, rawImage, targetPath)
 }
 
 // ResolveImage checks if rawImage is a remote URL or Nix URI and resolves it.
@@ -147,16 +156,16 @@ func ResolveImage(rawImage string) (string, error) {
 	return ResolveClusterImage(context.Background(), rawImage, nil)
 }
 
-func downloadImage(rawImage, targetPath string) (string, error) {
+func downloadImage(ctx context.Context, rawImage, targetPath string) (string, error) {
 	_, _ = fmt.Fprintf(cacheStdout, "==> [Errant] Downloading base image: %s\n", rawImage)
 	_, _ = fmt.Fprintf(cacheStdout, "    Destination: %s\n", targetPath)
 
 	partPath := targetPath + ".part"
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	dlCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawImage, nil)
+	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, rawImage, nil)
 	if err != nil {
 		return "", fmt.Errorf("creating request for %s: %w", rawImage, err)
 	}
@@ -176,7 +185,7 @@ func downloadImage(rawImage, targetPath string) (string, error) {
 		return "", fmt.Errorf("creating temporary image file %s: %w", partPath, err)
 	}
 
-	pr := newProgressReader(resp.Body, resp.ContentLength)
+	pr := newProgressReader(resp.Body, resp.ContentLength, cacheStdout)
 
 	if _, err := io.Copy(outFile, pr); err != nil {
 		_ = outFile.Close()
@@ -197,7 +206,7 @@ func downloadImage(rawImage, targetPath string) (string, error) {
 		return "", fmt.Errorf("finalizing cached image %s: %w", targetPath, err)
 	}
 
-	fmt.Printf("✔ Cached base image: %s\n", targetPath)
+	_, _ = fmt.Fprintf(cacheStdout, "✔ Cached base image: %s\n", targetPath)
 
 	return targetPath, nil
 }

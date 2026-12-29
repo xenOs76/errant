@@ -2,6 +2,7 @@
 package pulumi
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net"
 	"os"
@@ -9,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pulumi/pulumi-terraform-provider/sdks/go/libvirt/libvirt"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 	"github.com/xenos76/errant/internal/cache"
 	"github.com/xenos76/errant/internal/config"
+	"github.com/xenos76/errant/internal/pulumi/sdks/libvirt/libvirt"
 )
 
 // ResolveImageFunc delegates to cache.ResolveClusterImage, exposed for mocking in tests.
@@ -63,7 +64,7 @@ func createNetworks(ctx *pulumi.Context, cluster *config.ResolvedCluster) (map[s
 		netName := cluster.Project + "-net"
 
 		if len(nets) > 1 {
-			resKey = "cluster_net_" + sanitizeResourceName(netCfg.Name)
+			resKey = "cluster_net_" + networkResourceKey(netCfg.Name)
 			netName = fmt.Sprintf("%s-%s", cluster.Project, netCfg.Name)
 		}
 
@@ -380,7 +381,7 @@ func createCloudInitDisk(
 		MetaData: pulumi.String(metaData),
 	}
 
-	if netCfg := renderCloudInitNetworkConfig(node, nodeIdx); netCfg != "" {
+	if netCfg := renderCloudInitNetworkConfig(cluster.Networks, node, nodeIdx); netCfg != "" {
 		ciArgs.NetworkConfig = pulumi.String(netCfg)
 	}
 
@@ -708,6 +709,16 @@ func sanitizeResourceName(name string) string {
 	return strings.ReplaceAll(r, ".", "_")
 }
 
+func networkResourceKey(name string) string {
+	r := sanitizeResourceName(name)
+	if r != name {
+		sum := sha256.Sum256([]byte(name))
+		return fmt.Sprintf("%s_%x", r, sum[:3])
+	}
+
+	return r
+}
+
 func generateInterfaceMAC(nodeID, ifaceIdx int) string {
 	if ifaceIdx == 0 {
 		return fmt.Sprintf("52:54:00:56:%02x:%02x", (nodeID>>8)&0xff, nodeID&0xff)
@@ -716,18 +727,42 @@ func generateInterfaceMAC(nodeID, ifaceIdx int) string {
 	return fmt.Sprintf("52:54:00:%02x:%02x:%02x", 0x57+ifaceIdx, (nodeID>>8)&0xff, nodeID&0xff)
 }
 
-func renderCloudInitNetworkConfig(node config.ResolvedNode, nodeIdx int) string {
+func renderCloudInitNetworkConfig(
+	nets []config.ResolvedNetwork,
+	node config.ResolvedNode,
+	nodeIdx int,
+) string {
 	if len(node.Interfaces) <= 1 {
 		return ""
+	}
+
+	netMap := make(map[string]config.ResolvedNetwork, len(nets))
+	for _, n := range nets {
+		netMap[n.Name] = n
 	}
 
 	var sb strings.Builder
 	sb.WriteString("version: 2\nethernets:\n")
 
-	for ifaceIdx := range node.Interfaces {
+	for ifaceIdx, iface := range node.Interfaces {
 		mac := generateInterfaceMAC(nodeIdx+1, ifaceIdx)
 		fmt.Fprintf(&sb, "  nic%d:\n", ifaceIdx)
 		fmt.Fprintf(&sb, "    match:\n      macaddress: %q\n", mac)
+
+		nCfg, hasNet := netMap[iface.Network]
+		if hasNet && !nCfg.DHCP && iface.IP != "" {
+			prefix := "24"
+
+			if _, ipNet, err := net.ParseCIDR(nCfg.Subnet); err == nil {
+				ones, _ := ipNet.Mask.Size()
+				prefix = strconv.Itoa(ones)
+			}
+
+			fmt.Fprintf(&sb, "    addresses:\n      - %s/%s\n", iface.IP, prefix)
+
+			continue
+		}
+
 		sb.WriteString("    dhcp4: true\n")
 
 		if ifaceIdx > 0 {
